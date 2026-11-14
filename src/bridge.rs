@@ -758,35 +758,11 @@ fn file_clips(
     out
 }
 
-/// Halves an image until it fits `max` (a box filter over 2x2 blocks).
-fn shrink(img: pbr::Image, max: Option<u32>) -> pbr::Image {
-    let Some(max) = max else { return img };
-    let mut cur = img;
-    while cur.width.max(cur.height) > max && cur.width > 1 && cur.height > 1 {
-        let (w, h) = (cur.width / 2, cur.height / 2);
-        let mut out = pbr::Image::new(w, h);
-        for y in 0..h {
-            for x in 0..w {
-                let mut acc = [0u32; 4];
-                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let i = (((2 * y + dy) * cur.width + 2 * x + dx) * 4) as usize;
-                    for (a, &v) in acc.iter_mut().zip(&cur.rgba[i..i + 4]) {
-                        *a += u32::from(v);
-                    }
-                }
-                let o = ((y * w + x) * 4) as usize;
-                for (dst, a) in out.rgba[o..o + 4].iter_mut().zip(acc) {
-                    *dst = ((a + 2) / 4) as u8;
-                }
-            }
-        }
-        cur = out;
-    }
-    cur
-}
-
 fn to_image(img: pbr::Image, max: Option<u32>) -> Image {
-    let img = shrink(img, max);
+    let img = match max {
+        Some(max) => pbr::shrink(img, max),
+        None => img,
+    };
     Image {
         width: img.width,
         height: img.height,
@@ -1212,12 +1188,13 @@ mod tests {
         for (i, px) in img.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             px.copy_from_slice(&[(i * 10) as u8, 100, 0, 255]);
         }
-        let s = shrink(img.clone(), Some(2));
+        let s = pbr::shrink(img.clone(), 2);
         assert_eq!((s.width, s.height), (2, 1));
         // Pixels 0, 1, 4, 5 average to (0 + 10 + 40 + 50) / 4 = 25
         assert_eq!(s.rgba[..4], [25, 100, 0, 255]);
-        assert_eq!(shrink(img.clone(), Some(4)).width, 4);
-        assert_eq!(shrink(img, None).width, 4);
+        assert_eq!(pbr::shrink(img.clone(), 4).width, 4);
+        // No limit: the image as it is
+        assert_eq!(to_image(img, None).width, 4);
     }
 
     fn scene() -> Scene {

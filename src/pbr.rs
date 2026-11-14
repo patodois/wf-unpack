@@ -264,6 +264,35 @@ pub struct Baked {
     pub emissive_strength: f32,
 }
 
+/// Halves an image until its longer side is at most `max`, or a side is 1 pixel (a box filter
+/// over 2x2 blocks; an odd last row or column is dropped). Offsets are computed in `usize`, so an
+/// image of more than 2^30 pixels is read where it is.
+pub fn shrink(img: Image, max: u32) -> Image {
+    let mut cur = img;
+    while cur.width.max(cur.height) > max && cur.width > 1 && cur.height > 1 {
+        let (w, h) = (cur.width as usize / 2, cur.height as usize / 2);
+        let width = cur.width as usize;
+        let mut out = Image::new(w as u32, h as u32);
+        for y in 0..h {
+            for x in 0..w {
+                let mut acc = [0u32; 4];
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let i = ((2 * y + dy) * width + 2 * x + dx) * 4;
+                    for (a, &v) in acc.iter_mut().zip(&cur.rgba[i..i + 4]) {
+                        *a += u32::from(v);
+                    }
+                }
+                let o = (y * w + x) * 4;
+                for (dst, a) in out.rgba[o..o + 4].iter_mut().zip(acc) {
+                    *dst = ((a + 2) / 4) as u8;
+                }
+            }
+        }
+        cur = out;
+    }
+    cur
+}
+
 /// Loads each texture once.
 struct Loader<'a> {
     packages: &'a mut TexturePackages,

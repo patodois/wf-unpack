@@ -384,8 +384,11 @@ impl<'a> TypeResolver<'a> {
         }
         let mut chain = vec![path.to_string()];
         while let Some(parent) = self.bin.parent(chain.last().unwrap()) {
-            if chain.len() > 64 || chain.iter().any(|c| c == parent) {
+            if chain.iter().any(|c| c == parent) {
                 bail!("parent chain of {path} loops");
+            }
+            if chain.len() > 64 {
+                bail!("parent chain of {path} is deeper than 64");
             }
             chain.push(parent.to_string());
         }
@@ -2169,5 +2172,21 @@ mod punctual_tests {
         l.rotation = [0.0; 4];
         let p = punctual_light(&l);
         assert_eq!((p.color, p.rotation), (None, None));
+    }
+}
+
+#[cfg(test)]
+mod chain_tests {
+    use super::*;
+
+    #[test]
+    fn a_deep_chain_and_a_loop_are_told_apart() {
+        let bin = crate::material::chain_tests::chains(70);
+        let mut types = TypeResolver::new(&bin).unwrap();
+        let deep = types.resolve("/F/E0").unwrap_err();
+        assert!(deep.to_string().contains("deeper than 64"), "{deep}");
+        let looped = types.resolve("/F/A").unwrap_err();
+        assert!(looped.to_string().contains("loops"), "{looped}");
+        assert!(types.resolve("/F/E20").unwrap().is_some());
     }
 }

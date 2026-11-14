@@ -90,8 +90,11 @@ impl Material {
         let mut chain = Vec::new();
         let mut cur = Some(path.to_string());
         while let Some(p) = cur {
-            if chain.contains(&p) || chain.len() > 64 {
+            if chain.contains(&p) {
                 bail!("parent chain of {path} loops");
+            }
+            if chain.len() > 64 {
+                bail!("parent chain of {path} is deeper than 64");
             }
             cur = bin.parent(&p).map(str::to_string);
             chain.push(p);
@@ -652,5 +655,44 @@ mod stem_tests {
             ["Body", "Head", "Eyes"]
         );
         assert!(distinct_stems(&[]).is_empty());
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod chain_tests {
+    use super::*;
+    use crate::packages::tests::build;
+
+    /// Entities `/F/E0` to `/F/E{n-1}`, each deriving from the next, and `/F/A` and `/F/B`
+    /// deriving from each other.
+    pub(crate) fn chains(n: usize) -> PackagesBin {
+        let names: Vec<(String, String)> = (0..n)
+            .map(|i| {
+                let parent = if i + 1 < n {
+                    format!("/F/E{}", i + 1)
+                } else {
+                    String::new()
+                };
+                (format!("E{i}"), parent)
+            })
+            .collect();
+        let mut entities: Vec<_> = names
+            .iter()
+            .map(|(n, p)| ("/F/", n.as_str(), p.as_str(), Some("X=1\n")))
+            .collect();
+        entities.push(("/F/", "A", "/F/B", Some("X=1\n")));
+        entities.push(("/F/", "B", "/F/A", Some("X=1\n")));
+        PackagesBin::parse(&build(&entities)).unwrap()
+    }
+
+    #[test]
+    fn a_deep_chain_and_a_loop_are_told_apart() {
+        let bin = chains(70);
+        let mut texts = bin.texts().unwrap();
+        let deep = Material::resolve(&bin, &mut texts, "/F/E0", "").unwrap_err();
+        assert!(deep.to_string().contains("deeper than 64"), "{deep}");
+        let looped = Material::resolve(&bin, &mut texts, "/F/A", "").unwrap_err();
+        assert!(looped.to_string().contains("loops"), "{looped}");
+        assert!(Material::resolve(&bin, &mut texts, "/F/E20", "").is_ok());
     }
 }
