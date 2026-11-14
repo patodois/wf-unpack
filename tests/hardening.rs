@@ -388,6 +388,7 @@ mod glob {
 }
 
 mod toc {
+    use super::*;
     use wf_unpack::toc::Toc;
 
     fn entry(offset: i64, comp_len: i32, len: i32, parent: i32, name: &str) -> Vec<u8> {
@@ -447,6 +448,35 @@ mod toc {
             let e = Toc::parse(&toc_with_path_of(4097, is_dir)).err().unwrap();
             assert!(e.to_string().contains("over 4096 bytes"), "{e}");
         }
+    }
+
+    /// Every 96-byte entry may carry a path of up to 4096 bytes, and the reader keeps each file's path
+    /// twice: 5,000 files under 63 nested directories made a 486 KB `.toc` hold 40 MB of paths.
+    #[test]
+    fn long_paths_on_every_entry_are_an_error_not_a_hundred_times_the_file() {
+        let mut raw = Vec::new();
+        raw.extend(0x1867_C64Eu32.to_le_bytes());
+        raw.extend(20u32.to_le_bytes());
+        let name = "d".repeat(63);
+        for i in 0..63 {
+            raw.extend(entry(-1, 0, 0, i, &name));
+        }
+        for _ in 0..5000 {
+            raw.extend(entry(0, 4, 4, 63, &name));
+        }
+        let (out, stats) = measure(|| Toc::parse(&raw).map(|t| t.entries.len()));
+        let e = out.err().expect("accepted");
+        assert!(
+            e.to_string()
+                .contains("the limit for a file of 486056 bytes"),
+            "{e}"
+        );
+        assert!(
+            stats.peak < 32 * raw.len() + (4 << 20),
+            "peak {} bytes for a {}-byte file",
+            stats.peak,
+            raw.len()
+        );
     }
 
     #[test]

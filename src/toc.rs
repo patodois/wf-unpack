@@ -40,6 +40,15 @@ const ENTRY_SIZE: usize = 96;
 /// author's install is 158 bytes. The README lists it among the limits.
 const MAX_PATH_LEN: usize = 4096;
 
+/// The most bytes of full paths, files and directories together, that a `.toc` of `len` bytes may
+/// hold: a resource cap, not a fact of the format. Each entry can name a path of up to
+/// [`MAX_PATH_LEN`] bytes, so without it a file could ask for about 85 times its size. Real paths are
+/// shorter than the 96-byte entry that holds them (158 bytes at most in the author's install), so a
+/// real `.toc` stays under twice its size.
+fn path_budget(len: usize) -> usize {
+    16 * len + (1 << 20)
+}
+
 pub struct Toc {
     /// Files in .toc order (directories are folded into the paths).
     pub entries: Vec<Entry>,
@@ -83,6 +92,8 @@ impl Toc {
         // dirs[i] is the full path of directory i; the root is the empty string
         let mut dirs = vec![String::new()];
         let mut entries = Vec::new();
+        let path_budget = path_budget(raw.len());
+        let mut path_bytes = 0usize;
         for (i, e) in body.as_chunks::<ENTRY_SIZE>().0.iter().enumerate() {
             let i64_at = |o: usize| i64::from_le_bytes(e[o..o + 8].try_into().unwrap());
             let i32_at = |o: usize| i32::from_le_bytes(e[o..o + 4].try_into().unwrap());
@@ -103,6 +114,13 @@ impl Toc {
             ensure!(
                 parent_path.len() + 1 + name.len() <= MAX_PATH_LEN,
                 "entry {i} ({name}) has a path over {MAX_PATH_LEN} bytes"
+            );
+            path_bytes += parent_path.len() + 1 + name.len();
+            ensure!(
+                path_bytes <= path_budget,
+                "entry {i} ({name}): the full paths of the .toc pass {path_budget} bytes, the limit \
+                 for a file of {} bytes (16 times its size plus 1 MiB)",
+                raw.len()
             );
             let path = format!("{parent_path}/{name}");
             if offset < 0 {

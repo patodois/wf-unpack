@@ -91,6 +91,8 @@ To build it yourself instead, see [Build](#build).
   error. A decompressed `.cache` entry is at most 1 GiB (`MAX_ENTRY_LEN`). A full path in a `.toc` is at most
   4096 bytes, because every directory keeps its full path and a crafted chain of nested directories would
   otherwise take memory quadratic in the file size (the longest path in the author's install is 158 bytes).
+  All the full paths of a `.toc` together are at most 16 times the file's size plus 1 MiB, because each
+  96-byte entry may otherwise name a path of 4096 bytes; real paths are shorter than their entries.
 
 ## Build
 
