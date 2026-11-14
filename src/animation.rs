@@ -334,6 +334,7 @@ pub enum Target {
 pub enum Interpolation {
     /// Linear for vectors, spherical for rotations.
     Linear,
+    Step,
 }
 
 /// A glTF-style animation channel on one bone of the animation's skeleton.

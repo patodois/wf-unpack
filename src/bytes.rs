@@ -90,6 +90,18 @@ impl<'a> Reader<'a> {
         }
         Ok(String::from_utf8_lossy(self.bytes(len)?).into_owned())
     }
+
+    /// NUL-terminated string.
+    pub fn cstr(&mut self) -> Result<String> {
+        let rest = &self.buf[self.pos..];
+        let len = rest
+            .iter()
+            .position(|&b| b == 0)
+            .context("unterminated string")?;
+        let s = String::from_utf8_lossy(&rest[..len]).into_owned();
+        self.pos += len + 1;
+        Ok(s)
+    }
 }
 
 /// Converts an IEEE 754 half-precision float.

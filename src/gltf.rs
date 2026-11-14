@@ -291,6 +291,7 @@ pub fn write_animated(
                 "output": accessors.len() - 1,
                 "interpolation": match ch.interpolation {
                     Interpolation::Linear => "LINEAR",
+                    Interpolation::Step => "STEP",
                 },
             }));
             channels.push(json!({
