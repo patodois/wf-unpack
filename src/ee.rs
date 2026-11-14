@@ -366,6 +366,9 @@ mod depth_stack_regression {
                 "{}",
                 String::from_utf8_lossy(&result.stderr)
             );
+            // libtest also succeeds when the name matches no test: the child must have run this one
+            let stdout = String::from_utf8_lossy(&result.stdout);
+            assert!(stdout.contains("1 passed"), "{stdout}");
             return;
         }
         #[cfg(unix)]
