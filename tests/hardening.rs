@@ -563,3 +563,47 @@ mod probe {
         );
     }
 }
+
+mod level {
+    use super::*;
+    use wf_unpack::level::{RawLevel, StaticLevel, KIND_LEVEL, KIND_STATIC_LEVEL};
+
+    /// A common header with no source paths and no attributes.
+    fn common(kind: u16) -> Vec<u8> {
+        let mut h = vec![0; 16];
+        h.extend(0u32.to_le_bytes());
+        h.extend(0u32.to_le_bytes());
+        h.extend(u32::from(kind).to_le_bytes());
+        h
+    }
+
+    fn words(h: &mut Vec<u8>, words: &[u32]) {
+        for w in words {
+            h.extend(w.to_le_bytes());
+        }
+    }
+
+    /// A 52-byte level header (three empty lists, no sub-levels) claiming 999,999 objects asked for
+    /// 112 MB before the first object was read.
+    #[test]
+    fn level_object_count_does_not_drive_the_allocation() {
+        let mut head = common(KIND_LEVEL);
+        words(&mut head, &[0, 0, 0, 0, 0, 999_999]);
+        let (out, big) = largest_allocation(|| RawLevel::parse(&head, &[]));
+        assert!(out.is_err());
+        assert!(big < SMALL, "allocated {big} bytes");
+    }
+
+    /// A 104-byte static-level header claiming 999,999 objects asked for 40 MB with an empty body.
+    #[test]
+    fn static_level_object_count_does_not_drive_the_allocation() {
+        let mut head = common(KIND_STATIC_LEVEL);
+        // unknown paths, 0, count, no index groups, eight empty lists
+        words(&mut head, &[0, 0, 999_999, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        // indices 2, unknown 1, unknown 2, 0, matrices, count again, 0
+        words(&mut head, &[0, 0, 0, 0, 0, 999_999, 0]);
+        let (out, big) = largest_allocation(|| StaticLevel::parse(&head, &[]));
+        assert!(out.is_err());
+        assert!(big < SMALL, "allocated {big} bytes");
+    }
+}

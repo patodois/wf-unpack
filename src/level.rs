@@ -120,7 +120,9 @@ impl RawLevel {
         ensure!(r.u32()? == 0, "unexpected value before the object list");
         let count = r.u32()? as usize;
         ensure!(count < 1_000_000, "implausible object count {count}");
-        let mut objects = Vec::with_capacity(count);
+        // A capacity hint the input can back: an object takes at least 44 bytes of the header (two
+        // empty strings, position, rotation and two u32)
+        let mut objects = Vec::with_capacity(count.min(r.peek().len() / 44));
         for i in 0..count {
             let type_path = r.str32(4096).with_context(|| format!("object {i}"))?;
             let position = [r.f32()?, r.f32()?, r.f32()?];
@@ -275,7 +277,8 @@ impl StaticLevel {
         ensure!(r.rest().is_empty(), "bytes left after the header");
 
         let mut b = Reader::new(body);
-        let mut objects = Vec::with_capacity(count);
+        // A capacity hint the input can back: an object takes 48 + 176 bytes of the body
+        let mut objects = Vec::with_capacity(count.min(body.len() / 224));
         for _ in 0..count {
             let position = [b.f32()?, b.f32()?, b.f32()?];
             b.skip(4)?;
