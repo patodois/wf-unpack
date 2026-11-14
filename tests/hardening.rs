@@ -18,10 +18,16 @@ struct Stats {
     /// The most bytes alive at once, taking a resize as the worst case (the new block exists while
     /// the old one is still there).
     peak: usize,
+    /// How many allocations (a resize counting as one) were of at least [`LARGE`] bytes.
+    large: usize,
 }
 
+/// The size of one Oodle block, and the smallest allocation [`Stats::large`] counts.
+const LARGE: usize = 262_144;
+
 thread_local! {
-    static STATS: Cell<Stats> = const { Cell::new(Stats { largest: 0, total: 0, peak: 0 }) };
+    static STATS: Cell<Stats> =
+        const { Cell::new(Stats { largest: 0, total: 0, peak: 0, large: 0 }) };
     static LIVE: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -32,6 +38,7 @@ fn grow(size: usize, replaced: usize) {
             st.largest = st.largest.max(size);
             st.total += size;
             st.peak = st.peak.max(live.get() + size);
+            st.large += usize::from(size >= LARGE);
             s.set(st);
         });
         live.set(live.get().saturating_sub(replaced) + size);
@@ -148,8 +155,10 @@ mod cache {
     }
 
     /// The buffer of an unframed Oodle stream doubles. If it grew by one block per step, every step would
-    /// decode the stream again from its start and the work would be quadratic: the bytes allocated
-    /// along the way (one buffer per step) are the measure, since the buffers are what is decoded into.
+    /// decode the stream again from its start and the work would be quadratic: the number of buffers
+    /// allocated along the way (one per step) is the measure, since the buffers are what is decoded
+    /// into. Allocations below one block are left out, so what the decoder allocates for itself does
+    /// not count.
     #[test]
     fn unframed_oodle_buffer_doubles() {
         let blocks = 70;
@@ -157,11 +166,13 @@ mod cache {
         let data = oodle_fill_blocks(blocks);
         let (r, stats) = measure(|| decompress(&data, len));
         assert_eq!(r.unwrap().len(), len);
-        // 256 KiB, 512 KiB, ... up to the size: about twice `len` in all (one block at a time: 35 times)
+        // 256 KiB, 512 KiB, ... and then the size: 8 buffers of a block or more for 70 blocks (one
+        // block at a time: 70), none larger than the entry
+        assert_eq!(stats.largest, len);
         assert!(
-            stats.total <= 4 * len,
-            "allocated {} bytes for {len}",
-            stats.total
+            stats.large <= blocks.ilog2() as usize + 2,
+            "{} buffers of a block or more for {blocks} blocks",
+            stats.large
         );
         assert!(stats.peak <= len + SMALL, "peak {} bytes", stats.peak);
     }
@@ -174,11 +185,12 @@ mod cache {
             let data = oodle_fill_blocks(blocks);
             let (r, stats) = measure(|| decompress(&data, MAX_ENTRY));
             assert!(r.is_err());
-            let expect: usize = sizes.iter().sum();
-            assert!(
-                (expect..expect + 65_536).contains(&stats.total),
-                "{blocks} blocks: allocated {} bytes, expected {expect}",
-                stats.total
+            // One buffer per size, the last one the largest; what the decoder allocates for itself
+            // below one block does not count
+            assert_eq!(
+                (stats.largest, stats.large),
+                (*sizes.last().unwrap(), sizes.len()),
+                "{blocks} blocks: largest allocation and number of buffers of a block or more"
             );
             // never more than twice what the stream produced
             assert!(stats.largest <= 2 * blocks * 262_144);
