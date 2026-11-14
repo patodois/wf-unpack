@@ -18,7 +18,7 @@
 //! Model attribute text names materials relative to the model's folder,
 //! e.g. `PrimeGalatinePBR` next to `PrimeGalatine.fbx`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{bail, Result};
 
@@ -342,6 +342,55 @@ impl Plan {
     }
 }
 
+/// A material name or path as the start of a file name in an output folder: the part after the
+/// last `/` or `\`, with each character that Windows does not allow in a file name
+/// (`/ \ : * ? " < > |` and the control characters) replaced by `_`, and `material` for a result
+/// that is empty or only dots. Every other character stays, so an ordinary name is its own stem,
+/// and `folder.join(format!("{stem}_base.png"))` is always a file of `folder`.
+pub fn output_stem(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let stem: String = last
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if stem.chars().all(|c| c == '.') {
+        "material".to_string()
+    } else {
+        stem
+    }
+}
+
+/// One file stem per material path ([`output_stem`]), distinct even on a file system that ignores
+/// ASCII case. `paths` are distinct; in their order, the first material with a given stem keeps
+/// it and a later one with the same stem, ignoring ASCII case, gets `_2`, `_3` and so on, skipping
+/// any stem another material of the list has as its own. A list without such a collision keeps
+/// every stem as it is.
+pub fn distinct_stems(paths: &[&str]) -> Vec<String> {
+    let own: Vec<String> = paths.iter().map(|p| output_stem(p)).collect();
+    let reserved: HashSet<String> = own.iter().map(|s| s.to_ascii_lowercase()).collect();
+    let mut taken: HashSet<String> = HashSet::new();
+    own.into_iter()
+        .map(|stem| {
+            if taken.insert(stem.to_ascii_lowercase()) {
+                return stem;
+            }
+            (2..)
+                .map(|k| format!("{stem}_{k}"))
+                .find(|c| {
+                    let key = c.to_ascii_lowercase();
+                    !reserved.contains(&key) && taken.insert(key)
+                })
+                .expect("an unbounded range has a free suffix")
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,5 +545,112 @@ mod plan_tests {
         let plan = Plan::new(&m, |t| t.ends_with("D.png"));
         assert_eq!(plan.roughness, Source::Constant(0.3));
         assert_eq!(plan.metalness, Source::Constant(0.0));
+    }
+}
+
+#[cfg(test)]
+mod stem_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn an_ordinary_name_is_its_own_stem() {
+        for name in [
+            "Mat",
+            "mat",
+            "MAT",
+            "Excalibur",
+            "ExcaliburPrime_Body",
+            "Body_Mat",
+            "Head-Mat",
+            "Mat01",
+            "01",
+            "0",
+            "a",
+            "Z",
+            "_",
+            "-",
+            "__init",
+            "x-y_z",
+            "Mat.001",
+            "Mat.v2.final",
+            "name.with.dots",
+            ".hidden",
+            "trailing.",
+            "Mat Body",
+            " leading space",
+            "two  spaces",
+            "Café",
+            "Ñandú",
+            "Ærø",
+            "Straße",
+            "Ελληνικά",
+            "Кириллица",
+            "日本語",
+            "한국어",
+            "MixedÄscii_123-x.y",
+            "VeryLongMaterialNameThatGoesOnAndOnForQuiteSomeTime_With_Parts-01.02",
+        ] {
+            assert_eq!(output_stem(name), name);
+            // The part after the last folder is the stem
+            assert_eq!(output_stem(&format!("/Lotus/Some/Folder/{name}")), name);
+        }
+    }
+
+    #[test]
+    fn a_hostile_name_stays_inside_the_output_folder() {
+        let out = Path::new("out");
+        for (name, stem) in [
+            ("a\\..\\..\\b", "b"),
+            ("..\\..\\up", "up"),
+            ("..", "material"),
+            (".", "material"),
+            ("...", "material"),
+            ("C:x", "C_x"),
+            ("C:", "C_"),
+            ("x/..", "material"),
+            ("x\\..", "material"),
+            ("", "material"),
+            ("/", "material"),
+            ("trailing/", "material"),
+            ("/abs/olute", "olute"),
+            ("a*b?c\"d<e>f|g", "a_b_c_d_e_f_g"),
+            ("tab\there", "tab_here"),
+            ("nul\0x", "nul_x"),
+            ("del\u{7f}x", "del_x"),
+        ] {
+            let got = output_stem(name);
+            assert_eq!(got, stem, "{name:?}");
+            for file in [format!("{got}_base.png"), format!("m000_{got}_normal.png")] {
+                assert_eq!(
+                    out.join(&file).parent(),
+                    Some(out),
+                    "{name:?} gave {file:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn materials_with_one_name_get_distinct_stems() {
+        // Two materials named Mat in different folders
+        assert_eq!(distinct_stems(&["/A/Mat", "/B/Mat"]), ["Mat", "Mat_2"]);
+        // Mat and mat are one file on a case-insensitive file system
+        assert_eq!(distinct_stems(&["/A/Mat", "/B/mat"]), ["Mat", "mat_2"]);
+        assert_eq!(
+            distinct_stems(&["/A/Mat", "/B/MAT", "/C/mat"]),
+            ["Mat", "MAT_2", "mat_3"]
+        );
+        // A material whose own name is free keeps it, even when a suffix could have taken it
+        assert_eq!(
+            distinct_stems(&["/A/Mat", "/B/Mat", "/C/Mat_2"]),
+            ["Mat", "Mat_3", "Mat_2"]
+        );
+        // No collision: the names are unchanged
+        assert_eq!(
+            distinct_stems(&["/A/Body", "/A/Head", "/B/Eyes"]),
+            ["Body", "Head", "Eyes"]
+        );
+        assert!(distinct_stems(&[]).is_empty());
     }
 }

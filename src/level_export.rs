@@ -15,7 +15,7 @@ use crate::gltf::{LevelWriter, ModelHandle};
 use crate::gltf::{Material as GltfMaterial, Slot};
 use crate::level::{InstanceRole, LevelDescription, Transform};
 use crate::lightmap::LightmapPage;
-use crate::material::{folder, resolve_path};
+use crate::material::{folder, output_stem, resolve_path};
 use crate::model::{Model, ModelHeader};
 use crate::pbr::{Image, MaterialBaker};
 use crate::physx::{read_shapes, Collider, Shape};
@@ -121,7 +121,7 @@ impl Materials<'_> {
             return i;
         }
         let short = path.rsplit('/').next().unwrap_or(path).to_string();
-        let mut mat = GltfMaterial::named(short.clone());
+        let mut mat = GltfMaterial::named(short);
         if let Some(baker) = &mut self.baker {
             match baker.plan(path, path).and_then(|plan| {
                 let baked = baker.bake(&plan)?;
@@ -140,7 +140,7 @@ impl Materials<'_> {
                         (Slot::Emissive, "emissive", &baked.emissive),
                     ] {
                         let Some(img) = img else { continue };
-                        let file = format!("m{n:03}_{short}_{suffix}.png");
+                        let file = format!("m{n:03}_{}_{suffix}.png", output_stem(path));
                         let png = match self.opts.max_texture {
                             Some(max) if img.width.max(img.height) > max => {
                                 shrink(img, max).to_png()

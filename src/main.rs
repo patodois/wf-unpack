@@ -7,7 +7,7 @@ mod player_cmd;
 mod resolve_cmd;
 mod version_cmd;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
@@ -869,10 +869,12 @@ fn manual_materials(
         let tex = Texture::load(game, tex_path)?;
         let file = format!(
             "{}.png",
-            Path::new(tex_path)
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
+            material::output_stem(
+                &Path::new(tex_path)
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+            )
         );
         fs::create_dir_all(out)?;
         fs::write(out.join(&file), tex.to_png()?)?;
@@ -909,12 +911,35 @@ fn auto_materials(
     let mut baker = pbr::MaterialBaker::open(game)?;
     let short = |p: &str| p.rsplit('/').next().unwrap_or(p).to_string();
     fs::create_dir_all(out)?;
+    // Each distinct material is planned and baked once, and its files get a stem no other material
+    // of the model has, so that two materials with one name do not share (and overwrite) files
+    let resolved: Vec<String> = names
+        .iter()
+        .map(|n| material::resolve_path(material::folder(model_path), n))
+        .collect();
+    let mut distinct: Vec<&str> = Vec::new();
+    let mut listed = HashSet::new();
+    for p in resolved.iter().take(meshes) {
+        if listed.insert(p.as_str()) {
+            distinct.push(p);
+        }
+    }
+    let stems: HashMap<&str, String> = distinct
+        .iter()
+        .copied()
+        .zip(material::distinct_stems(&distinct))
+        .collect();
+    let mut done: HashMap<&str, gltf::Material> = HashMap::new();
     let mut result = Vec::new();
     for i in 0..meshes {
-        let Some(name) = names.get(i) else {
+        let (Some(name), Some(path)) = (names.get(i), resolved.get(i)) else {
             result.push(gltf::Material::named("material"));
             continue;
         };
+        if let Some(mat) = done.get(path.as_str()) {
+            result.push(mat.clone());
+            continue;
+        }
         let mut mat = gltf::Material::named(short(name));
         let plan = match baker.plan(model_path, name).map(|mut p| {
             if let Some(o) = palette {
@@ -925,6 +950,7 @@ fn auto_materials(
             Ok(p) => p,
             Err(e) => {
                 eprintln!("material {name}: {e:#}; exported without textures");
+                done.insert(path, mat.clone());
                 result.push(mat);
                 continue;
             }
@@ -942,7 +968,7 @@ fn auto_materials(
             (gltf::Slot::Emissive, "emissive", &baked.emissive),
         ] {
             if let Some(img) = img {
-                let file = format!("{}_{suffix}.png", plan.name);
+                let file = format!("{}_{suffix}.png", stems[path.as_str()]);
                 fs::write(out.join(&file), img.to_png()?)?;
                 mat.images.push((slot, file));
             }
@@ -952,6 +978,7 @@ fn auto_materials(
         mat.roughness_factor = baked.roughness_factor;
         mat.emissive_factor = baked.emissive_factor;
         mat.emissive_strength = baked.emissive_strength;
+        done.insert(path, mat.clone());
         result.push(mat);
     }
     Ok(result)
