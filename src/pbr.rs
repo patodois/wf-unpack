@@ -148,6 +148,14 @@ pub fn srgb_to_linear(c: f32) -> f32 {
     }
 }
 
+/// [`srgb_to_linear`] of `v / 255`, from a table filled once by that function, so the result is
+/// the same bits: for the pixels of 8-bit images, where the same 256 inputs come back.
+pub fn srgb_u8_to_linear(v: u8) -> f32 {
+    static TABLE: std::sync::LazyLock<[f32; 256]> =
+        std::sync::LazyLock::new(|| std::array::from_fn(|i| srgb_to_linear(i as f32 / 255.0)));
+    TABLE[usize::from(v)]
+}
+
 pub fn linear_to_srgb(c: f32) -> f32 {
     let c = c.clamp(0.0, 1.0);
     if c <= 0.003_130_8 {
@@ -386,10 +394,10 @@ pub fn bake(plan: &Plan, packages: &mut TexturePackages) -> Result<Baked> {
                     let a_lin = match (&plan.albedo, &albedo) {
                         (Source::Rgb(_), Some(i)) => {
                             let p = i.sample(x, y, w, h);
-                            [0, 1, 2].map(|k| srgb_to_linear(f32::from(p[k]) / 255.0))
+                            [0, 1, 2].map(|k| srgb_u8_to_linear(p[k]))
                         }
                         (Source::Channel(_, c), Some(i)) => {
-                            [srgb_to_linear(f32::from(i.sample(x, y, w, h)[*c]) / 255.0); 3]
+                            [srgb_u8_to_linear(i.sample(x, y, w, h)[*c]); 3]
                         }
                         _ => diffuse_lin,
                     };
@@ -479,6 +487,17 @@ pub fn bake(plan: &Plan, packages: &mut TexturePackages) -> Result<Baked> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_srgb_table_is_the_function_bit_for_bit() {
+        for v in 0..=255u8 {
+            assert_eq!(
+                srgb_u8_to_linear(v).to_bits(),
+                srgb_to_linear(f32::from(v) / 255.0).to_bits(),
+                "{v}"
+            );
+        }
+    }
 
     #[test]
     fn srgb_round_trip() {
