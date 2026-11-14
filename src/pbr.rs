@@ -22,6 +22,7 @@
 use anyhow::{ensure, Result};
 
 use std::path::Path;
+use std::rc::Rc;
 
 use crate::cache::Package;
 use crate::header::CommonHeader;
@@ -294,23 +295,29 @@ pub fn shrink(img: Image, max: u32) -> Image {
     cur
 }
 
-/// Loads each texture once.
+/// Loads each texture once and shares it: one pack map often gives the albedo, the tint mask, the
+/// roughness and the metalness. Only the callers that change pixels take a copy.
 struct Loader<'a> {
     packages: &'a mut TexturePackages,
-    cache: Vec<(String, Image)>,
+    cache: Vec<(String, Rc<Image>)>,
 }
 
 impl Loader<'_> {
-    fn get(&mut self, path: &str) -> Result<Image> {
+    fn get(&mut self, path: &str) -> Result<Rc<Image>> {
         if let Some((_, img)) = self.cache.iter().find(|(p, _)| p == path) {
-            return Ok(img.clone());
+            return Ok(Rc::clone(img));
         }
-        let img = Image::from_texture(&self.packages.load(path)?)?;
-        self.cache.push((path.to_string(), img.clone()));
+        let img = Rc::new(Image::from_texture(&self.packages.load(path)?)?);
+        self.cache.push((path.to_string(), Rc::clone(&img)));
         Ok(img)
     }
 
-    fn source(&mut self, s: &Source) -> Result<Option<Image>> {
+    /// A copy of a texture's pixels to change.
+    fn get_owned(&mut self, path: &str) -> Result<Image> {
+        Ok(Image::clone(&*self.get(path)?))
+    }
+
+    fn source(&mut self, s: &Source) -> Result<Option<Rc<Image>>> {
         match s {
             Source::Channel(p, _) | Source::Rgb(p) => self.get(p).map(Some),
             Source::Constant(_) => Ok(None),
@@ -354,7 +361,7 @@ pub fn bake(plan: &Plan, packages: &mut TexturePackages) -> Result<Baked> {
     let rough_img = loader.source(&plan.roughness)?;
     let metal_img = loader.source(&plan.metalness)?;
     let metal_at = |x: u32, y: u32, w: u32, h: u32| -> f32 {
-        let v = read(&plan.metalness, metal_img.as_ref(), x, y, w, h);
+        let v = read(&plan.metalness, metal_img.as_deref(), x, y, w, h);
         if plan.specular_workflow && !matches!(plan.metalness, Source::Constant(_)) {
             metal_from_specular(v)
         } else {
@@ -369,10 +376,10 @@ pub fn bake(plan: &Plan, packages: &mut TexturePackages) -> Result<Baked> {
     // In the specular workflow metals take their colour from the specular map
     let spec_tints_base = plan.specular_workflow && metal_img.is_some();
     let base_inputs = [
-        albedo.as_ref(),
-        tint.as_ref().map(|t| &t.0),
+        albedo.as_deref(),
+        tint.as_ref().map(|t| &*t.0),
         if spec_tints_base {
-            metal_img.as_ref()
+            metal_img.as_deref()
         } else {
             None
         },
@@ -384,7 +391,7 @@ pub fn bake(plan: &Plan, packages: &mut TexturePackages) -> Result<Baked> {
             let mut out = Image::new(w, h);
             for y in 0..h {
                 for x in 0..w {
-                    let a_lin = match (&plan.albedo, &albedo) {
+                    let a_lin = match (&plan.albedo, albedo.as_deref()) {
                         (Source::Rgb(_), Some(i)) => {
                             let p = i.sample(x, y, w, h);
                             [0, 1, 2].map(|k| srgb_u8_to_linear(p[k]))
@@ -400,7 +407,7 @@ pub fn bake(plan: &Plan, packages: &mut TexturePackages) -> Result<Baked> {
                     let mut c_lin = [0, 1, 2].map(|k| a_lin[k] * t[k]);
                     if spec_tints_base {
                         let s =
-                            srgb_to_linear(read(&plan.metalness, metal_img.as_ref(), x, y, w, h));
+                            srgb_to_linear(read(&plan.metalness, metal_img.as_deref(), x, y, w, h));
                         let m = metal_at(x, y, w, h);
                         for k in 0..3 {
                             c_lin[k] += (s * t[k] - c_lin[k]) * m;
@@ -415,7 +422,7 @@ pub fn bake(plan: &Plan, packages: &mut TexturePackages) -> Result<Baked> {
     };
 
     let (metallic_roughness, metallic_factor, roughness_factor) =
-        match largest([rough_img.as_ref(), metal_img.as_ref()]) {
+        match largest([rough_img.as_deref(), metal_img.as_deref()]) {
             None => (
                 None,
                 read(&plan.metalness, None, 0, 0, 1, 1),
@@ -425,7 +432,7 @@ pub fn bake(plan: &Plan, packages: &mut TexturePackages) -> Result<Baked> {
                 let mut out = Image::new(w, h);
                 for y in 0..h {
                     for x in 0..w {
-                        let r = read(&plan.roughness, rough_img.as_ref(), x, y, w, h);
+                        let r = read(&plan.roughness, rough_img.as_deref(), x, y, w, h);
                         out.put(x, y, [255, to_u8(r), to_u8(metal_at(x, y, w, h)), 255]);
                     }
                 }
@@ -436,7 +443,7 @@ pub fn bake(plan: &Plan, packages: &mut TexturePackages) -> Result<Baked> {
     // Normal
     let normal = match &plan.normal {
         Some(p) => {
-            let mut img = loader.get(p)?;
+            let mut img = loader.get_owned(p)?;
             for px in img.rgba.as_chunks_mut::<4>().0 {
                 *px = convert_normal(*px);
             }
@@ -448,7 +455,7 @@ pub fn bake(plan: &Plan, packages: &mut TexturePackages) -> Result<Baked> {
     // Emissive
     let (emissive, emissive_factor, emissive_strength) = match &plan.emissive {
         Some((p, single, hi)) => {
-            let mut img = loader.get(p)?;
+            let mut img = loader.get_owned(p)?;
             let (lo, cutoff) = (plan.emissive_lo, plan.emissive_cutoff);
             for px in img.rgba.as_chunks_mut::<4>().0 {
                 let out = emissive_texel(*px, *single, plan.multi_tint_emission, lo, *hi, cutoff);
@@ -480,6 +487,119 @@ pub fn bake(plan: &Plan, packages: &mut TexturePackages) -> Result<Baked> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder with `H.Texture` and `B.Texture` holding 4x4 BGRA textures at the root.
+    fn texture_install(name: &str, textures: &[(&str, [u8; 64])]) -> std::path::PathBuf {
+        use crate::toc::tests::{entry, toc};
+        let dir =
+            std::env::temp_dir().join(format!("wf-unpack-bake-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut heads, mut head_cache, mut bodies, mut body_cache) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for (path, pixels) in textures {
+            let mut h = crate::header::tests::build(&[], "", 163);
+            // one level, in B., BGRA8, 4x4
+            h.extend([1, 0, 1, 10]);
+            h.extend(1u32.to_le_bytes());
+            h.extend(0u32.to_le_bytes());
+            h.extend([4, 0, 4, 0, 4, 0, 4, 0]);
+            let name = path.trim_start_matches('/');
+            heads.push(entry(
+                head_cache.len() as i64,
+                h.len() as i32,
+                h.len() as i32,
+                0,
+                name,
+            ));
+            head_cache.extend(h);
+            bodies.push(entry(body_cache.len() as i64, 64, 64, 0, name));
+            body_cache.extend(pixels);
+        }
+        std::fs::write(dir.join("H.Texture.toc"), toc(&heads)).unwrap();
+        std::fs::write(dir.join("H.Texture.cache"), head_cache).unwrap();
+        std::fs::write(dir.join("B.Texture.toc"), toc(&bodies)).unwrap();
+        std::fs::write(dir.join("B.Texture.cache"), body_cache).unwrap();
+        dir
+    }
+
+    /// 64 bytes that differ from texture to texture and from channel to channel.
+    fn pixels(seed: u8) -> [u8; 64] {
+        std::array::from_fn(|i| {
+            (i as u8)
+                .wrapping_mul(37)
+                .wrapping_add(seed.wrapping_mul(91))
+        })
+    }
+
+    /// FNV-1a: a hash whose value does not depend on the Rust version.
+    fn fnv(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    /// One pack map that gives the albedo, the tint mask, the roughness and the metalness, as
+    /// the game's pack maps do, plus a normal and an emissive map: every output of the bake is
+    /// pinned, so a change in how textures are loaded and shared cannot change a byte.
+    #[test]
+    fn a_bake_from_one_shared_pack_map_is_pinned() {
+        let dir = texture_install(
+            "pinned",
+            &[
+                ("/P.png", pixels(1)),
+                ("/N.png", pixels(2)),
+                ("/E.png", pixels(3)),
+            ],
+        );
+        let mut packages = TexturePackages::open(&dir).unwrap();
+        let plan = Plan {
+            name: "Mat".into(),
+            albedo: Source::Channel("/P.png".into(), 1),
+            diffuse_color: [0.75, 0.75, 0.75, 1.0],
+            tint: Some(crate::material::Tint {
+                mask: "/P.png".into(),
+                layout: MaskLayout::PackAlphaQuadrants,
+                colors: [
+                    [1.0, 0.5, 0.25, 1.0],
+                    [0.2, 0.4, 0.6, 1.0],
+                    [0.9, 0.1, 0.1, 1.0],
+                    [0.3, 0.3, 0.3, 1.0],
+                ],
+                default_colors: false,
+            }),
+            roughness: Source::Channel("/P.png".into(), 2),
+            metalness: Source::Channel("/P.png".into(), 0),
+            specular_workflow: false,
+            normal: Some("/N.png".into()),
+            emissive: Some(("/E.png".into(), false, [1.0, 0.8, 0.6])),
+            multi_tint_emission: false,
+            emissive_lo: [0.0; 3],
+            emissive_cutoff: 1.0,
+            emissive_atten: 8.0,
+            unsupported: Vec::new(),
+        };
+        let b = bake(&plan, &mut packages).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut all = Vec::new();
+        for img in [&b.base_color, &b.metallic_roughness, &b.normal, &b.emissive] {
+            let img = img.as_ref().expect("every output is an image");
+            all.extend(img.width.to_le_bytes());
+            all.extend(img.height.to_le_bytes());
+            all.extend(&img.rgba);
+        }
+        for f in b
+            .base_color_factor
+            .iter()
+            .chain(&b.emissive_factor)
+            .chain(&[b.metallic_factor, b.roughness_factor, b.emissive_strength])
+        {
+            all.extend(f.to_bits().to_le_bytes());
+        }
+        assert_eq!(all.len(), 4 * (8 + 64) + 4 * 10);
+        // The value the bake gave before images were shared through `Rc`
+        assert_eq!(fnv(&all), 0x2bf3_ab2f_ffa0_551b);
+    }
 
     #[test]
     fn the_srgb_table_is_the_function_bit_for_bit() {
