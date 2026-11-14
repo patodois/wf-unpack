@@ -69,7 +69,7 @@
 //!
 //! After the node bodies come four pools, each `u32 n, n x str`: clips, state machines, sub-trees
 //! and errors. Nodes refer to the pools by index. Node bodies are described on [`Node`]; a clip
-//! is chosen by a table (`Pick`) that maps the values of up to two variables to a clip index.
+//! is chosen by a table (`Pick`) that maps the values of up to four variables to a clip index.
 //!
 //! Variables are numbers in the data; their names are in code. What the data gives are the
 //! texts that conditions compare them with (see [`variable_hints`]).
@@ -432,7 +432,7 @@ fn parse_state(r: &mut Reader, edges: &[i32]) -> Result<State> {
 // ---------------------------------------------------------------------------
 // Trees
 
-/// Maps the values of up to two variables to an index (a clip, in animation nodes). With
+/// Maps the values of up to four variables to an index (a clip, in animation nodes). With
 /// one variable the table has one entry per value; with two, `rows x columns` entries, the
 /// first variable selecting the row. Without variables the table has the single entry.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -1932,7 +1932,8 @@ pub struct BoneWeight {
     pub additive: bool,
 }
 
-/// Reads a mask entity (`Masks={{Name=GAME_C1_SPINE1 Weight=0.75 Additive=0}...}`) from Packages.bin.
+/// Reads a mask entity (`Masks={{Name=GAME_C1_SPINE1\nWeight=0.75\nAdditive=0\n},...}`, one key
+/// per line) from Packages.bin.
 pub fn bone_mask(
     types: &mut crate::level::TypeResolver,
     path: &str,

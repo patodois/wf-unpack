@@ -21,7 +21,7 @@ Where things are:
 
 - **A level** is a list of objects: type, position, rotation, scope (`/Layer3/`,
   `/Prefab2/`), and an attribute text in the notation of Packages.bin
-  (`Key=Value` lines, `{a,b}` lists, `{k=v ...}` tables, nested). The layout is
+  (`Key=Value` lines, `{a,b}` lists, `{k=v}` tables with one key per line, nested). The layout is
   in the module docs of `level.rs`; the notation in `ee.rs`.
 - **Types** are Packages.bin paths, or names relative to the level's folder
   (`DojoLight` in `/Lotus/Levels/ClanDojo/X.level` is
@@ -114,3 +114,6 @@ Not read, or not applied (the glTF and the description leave these out):
   navigation meshes (`.nav`), BSPs, cover and probe data (`.bsp`, `.cvr`,
   `.epd`, `.lpd`, `.tmf`).
 - Procedural tile selection and joining, as above.
+- Of a `.static` object, the material index (into the static level's material paths) is read but not
+  applied: its props are exported with their models' own materials. Its `natural` index and its `matrix`
+  index (into a matrix table that is not read) are read and not used either; what they mean is not known.

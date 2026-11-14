@@ -3,7 +3,7 @@ name = "wf-unpack-fuzz"
 version = "0.0.0"
 publish = false
 edition = "2021"
-description = "cargo-fuzz targets for wf-unpack (nightly only; not part of the workspace, the package or CI)"
+description = "cargo-fuzz targets for wf-unpack (they run on nightly; not part of the workspace or the package; CI only checks that they compile)"
 
 [package.metadata]
 cargo-fuzz = true

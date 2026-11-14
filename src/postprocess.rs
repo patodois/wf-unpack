@@ -149,7 +149,8 @@ impl Field for ToneMapType {
     }
 }
 
-/// A point of the exposure curve: `{sceneEV=-5 adjustmentEV=-3.5}`. Either may be absent.
+/// A point of the exposure curve: `{sceneEV=-5\nadjustmentEV=-3.5\n}`, one key per line. Either
+/// may be absent.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ExposurePoint {
     pub scene_ev: Option<f32>,

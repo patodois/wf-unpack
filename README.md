@@ -73,6 +73,8 @@ To build it yourself instead, see [Build](#build).
 ## Prerequisites
 
 - **Rust 1.90 or newer** ([rustup.rs](https://rustup.rs)); the code is written and tested with 1.99.
+- **A C compiler**: the zstd crate builds the C zstd library (Xcode's command line tools on macOS, the Visual
+  Studio build tools on Windows, `gcc` or `clang` on Linux).
 - **Warframe's `Cache.Windows` folder**, about 51 GB, from a Windows install of the game. It holds the
   `.toc` and `.cache` files (`H.Misc.toc`, `F.Texture.cache`, ...). wf-unpack only reads it and never changes it.
   - On **Windows** it is inside the game's install folder, for Steam
@@ -131,7 +133,8 @@ format. Open the `.gltf` in Blender, three.js or Godot.
 
 ## Usage
 
-All commands take `--game <folder>` (default `~/Games/Warframe/Cache.Windows`; the examples set `C` to it).
+The commands that read the game take `--game <folder>` (default `~/Games/Warframe/Cache.Windows`; the
+examples set `C` to it); `list`, `extract`, `check` and `kinds` take the path of a package or a folder instead.
 Model and clip paths are the game's own: `/Lotus/...`. Commands marked **heavy** read a lot of the game; times
 are from a Mac with an SSD and 16 GB, on the Steam build of 2026-10-22.
 
@@ -226,7 +229,7 @@ shown as `N`). They exit 0 either way. On the Steam build of 2026-10-22:
 | `check-lighting` | reflection probes 8,688 decoded, 22 failed (cubemaps of type 177, which are not probes) |
 | `check-anims` | 24,640 of 24,676 animation files decode; the 36 others are listed per message (see [docs/FORMATS.md](docs/FORMATS.md#animations)) |
 | `check-packages` | 467,795 of 467,795 entities decode |
-| `check-bridge` | the same models as `check-models`, except five type-281 skeletons whose rest pose has a NaN scale in the game data (rewrite-bridge 0.2's `Model::validate` rejects those): type 102 33,132 of 33,689, type 281 9,008 of 9,057 |
+| `check-bridge` | the same models as `check-models`, except five type-281 skeletons whose rest pose has a NaN scale in the game data (rewrite-bridge's `Model::validate` rejects those): type 102 33,132 of 33,689, type 281 9,008 of 9,057 |
 | `check-levels` | all 4,601 `.level` and 411 `.static` files parse, 0 fail |
 | `check-atmosphere` | 4,601 levels, 0 fail: 566 directional lights in 434 levels, 635 `sunPosition` in 634, 1,350 GI volumes in 857 levels (5,794 textures, 2,032 `.lpd`, 3,585 `.epd` named, all in the install), 44 dynamic skies in 28; 543 levels name a global cube map, 10 distinct, 4 in the install (269 levels) |
 
@@ -328,6 +331,9 @@ WF_GAME_DIR=~/Games/Warframe/Cache.Windows cargo test --release         # also t
 WF_GAME_DIR=~/Games/Warframe/Cache.Windows cargo test --release --features bridge   # and the provider
 ```
 
+The tests that read the game assert the numbers of the Steam build of 2026-10-22 (the number of nodes of a tree,
+the version of `Packages.bin`, ...), so on another build some of them fail without anything being wrong.
+
 ## More documentation
 
 - [docs/BRIDGE.md](docs/BRIDGE.md): the rewrite-bridge provider and the player movement values
@@ -372,8 +378,10 @@ The build has no git dependency; everything comes from [crates.io](https://crate
 - `extract` reports a failure (and a non-zero exit status) when a selected entry cannot be written, creates output
   folders only when it writes a file, and refuses entry paths containing parent components. It refuses a symlink
   at the final output file; ancestor symlinks are allowed as user-configured output locations.
-- Animation trees are walked without recursion, nested attribute blocks and lightmap coordinates are bounded, and the
-  signs of a mirrored joint survive when its transform is split into position, rotation and scale.
+- The library walks animation trees without recursion (the `animtree` command's printout recurses once per printed
+  level, at most `--depth` deep: 3 by default, 64 with `--stance`), nested attribute blocks and lightmap coordinates
+  are bounded, and the signs of a mirrored joint survive when its transform is split into position, rotation and
+  scale.
 
 ## License
 

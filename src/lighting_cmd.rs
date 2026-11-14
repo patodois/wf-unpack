@@ -290,7 +290,6 @@ pub fn palette_cmd(game: &Path, suit: &str) -> Result<()> {
     Ok(())
 }
 
-/// Runs over every level: the lightmap pages and probes they name, and the typed settings.
 /// `wf-unpack atmosphere`: what a level says about its sky, sun, ambient light, fog and GI.
 pub fn atmosphere_cmd(game: &Path, path: &str, json: bool) -> Result<()> {
     use wf_unpack::atmosphere::{Atmosphere, SunSource};
@@ -593,6 +592,7 @@ pub fn check_atmosphere_cmd(game: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Runs over every level: the lightmap pages and probes they name, and the typed settings.
 pub fn check_lighting_cmd(game: &Path) -> Result<()> {
     use std::collections::BTreeSet;
     use wf_unpack::cache::Package;

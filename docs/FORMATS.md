@@ -40,9 +40,10 @@ What this version learned beyond those sources:
   levels: the header says e.g. 512x512 but the largest level present is
   64x64. `texture` writes the largest level present.
 
-Not handled yet: texture arrays (type 166), cubemaps (177, the
+Textures not handled yet: texture arrays (type 166), cubemaps (177, the
 `_cmcross.hdr` files), volume textures (`_v`, type 174) and colour lookup tables
-(`.cube`, format code 33); models, levels, sounds and the rest of `Misc`.
+(`.cube`, format code 33). Of `Misc`, models and animations are below and levels in
+[LEVELS.md](LEVELS.md); sounds and the rest are not read.
 
 ## Models
 
@@ -213,7 +214,7 @@ runs. The module docs have the byte layouts; the facts that matter:
   list. The last transition of a state is stored in another layout and its target is the first edge. A condition is
   `variable operator text value`: `v108 == JOG(1.0)`. The operator is 0 `==`, 1 `!=`; 2, 3, 4, 5 are
   `<`, `<=`, `>`, `>=` (read from the speed checks: `Moving` goes to `Idle` on `v126 < 0.05`).
-- **Trees.** 36 node types decode: clip nodes (a table from up to three variables to a clip index, plus a blend time),
+- **Trees.** 36 node types decode: clip nodes (a table from up to four variables to a clip index, plus a blend time),
   `Select` (one child per value of a variable), `SpeedBlend` (clip, speed, rate), `SingleAxisBlend` (direction and
   pitch points), partial-body and additive blends, request listeners, random/sequence nodes, sub-trees, IK nodes.
   `check-animtrees`: all 419 state machines (3,258 states, 9,576 transitions) and 581 of 906 trees (134,139 nodes);

@@ -35,7 +35,7 @@
 //! `toneMapType`, applied after the three-zone colour grade, then the sRGB
 //! encoding. [`aces_opt`] is the `TM_ACES_OPT` curve exactly as the shader
 //! has it; `TM_ACES_REF` (a full reference-transform implementation) and the
-//! other types are described in the README but not implemented here. The
+//! other types are described in docs/LIGHTING.md but not implemented here. The
 //! type a level gets when it sets none is a default compiled into the
 //! executable.
 //!

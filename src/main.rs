@@ -79,7 +79,8 @@ enum Command {
     },
     /// Count the asset types in an H. package (by the common header), with an example path for each
     Kinds { toc: PathBuf },
-    /// Read a static model; print its layout, and export it to glTF with -o
+    /// Read a static (type 102) or skinned (type 281) model; print its layout, and export it to glTF
+    /// with -o, its materials resolved and baked
     Model {
         /// Path inside the packages, e.g. /Lotus/Weapons/Tenno/Melee/Swords/PrimeGalatine/PrimeGalatine.fbx
         path: String,
@@ -89,8 +90,8 @@ enum Command {
         /// Level of detail, 0 (finest) to 4
         #[arg(long, default_value_t = 0)]
         lod: usize,
-        /// Attach a game texture to every mesh, as base=PATH, normal=PATH or emissive=PATH
-        /// (materials are not resolved automatically yet)
+        /// Attach a game texture to every mesh, as base=PATH, normal=PATH or emissive=PATH, in place of
+        /// the materials it resolves
         #[arg(long = "texture")]
         textures: Vec<String>,
         /// Also write the animations whose path matches and that fit the model's skeleton, as glTF
@@ -112,7 +113,8 @@ enum Command {
         #[arg(long, default_value = DEFAULT_GAME_DIR)]
         game: PathBuf,
     },
-    /// Parse every static model (type 102) in H.Misc with its B./F. parts and summarise failures
+    /// Parse every static (type 102) and skinned (type 281) model in H.Misc with its B./F. parts and
+    /// summarise failures
     CheckModels {
         #[arg(long, default_value = DEFAULT_GAME_DIR)]
         game: PathBuf,

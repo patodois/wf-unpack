@@ -5,7 +5,7 @@
 //! each with an 8-byte big-endian header:
 //!
 //! ```text
-//! u32 a     bits 31..24 = 0x80 (marker), bits 25..2 = compressed size
+//! u32 a     bits 31..24 = 0x80 (marker), bits 23..2 = compressed size
 //! u32 b     bits 28..5  = decompressed size, bits 3..0 = 1
 //! payload   `compressed size` bytes
 //! ```

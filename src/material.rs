@@ -188,7 +188,7 @@ pub struct Tint {
     pub default_colors: bool,
 }
 
-/// How to turn a material into glTF PBR inputs (see the README for what is guessed).
+/// How to turn a material into glTF PBR inputs (see docs/MATERIALS.md for what is guessed).
 #[derive(Debug, Clone)]
 pub struct Plan {
     pub name: String,

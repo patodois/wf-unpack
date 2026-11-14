@@ -39,7 +39,9 @@ Targets that read several parts of an asset (`H.`, `B.`, `F.`) split their input
 
 `corpus/` holds only the seeds and the regression inputs, about 130 small files: `gen_seeds.py` builds
 the seeds from the layouts documented in `docs/` and in the module docs, plus the byte strings the unit
-tests build (the files named `<module>.<builder>.<hash>`). The `crash-*` files are the inputs that once
+tests build (the files named `<module>.<builder>.<hash>`). Nothing in the repository writes those byte strings
+to the folder `gen_seeds.py` reads them from, so those files cannot be regenerated from the repository as it is;
+the committed copies are the ones to keep. The `crash-*` files are the inputs that once
 made a reader fail; each has a regular test in `tests/hardening.rs`. What a fuzz run adds (files named
 by their SHA-1) is git-ignored: each run grows its own corpus from the seeds, and `cargo fuzz cmin <target>`
 shrinks it. No game data is used anywhere.

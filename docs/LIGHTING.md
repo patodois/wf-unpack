@@ -61,7 +61,7 @@ also treats the half-way endpoint, 512 for 10 bits, as the saturated one instead
 of the all-ones endpoint, and mixes sign-magnitude into the signed case; an
 earlier decoder of ours derived from it had both, and 72,344 texels of the game's
 probes came out at 65,504 where the data holds ordinary values. The probes
-have no texel at the half-float maximum.) `wfu probe` writes
+have no texel at the half-float maximum.) `wf-unpack probe` writes
 an equirectangular `.hdr` (RLE Radiance) and six face files; `level -o` writes
 `probe<N>_equirect.hdr`. The dojo's probe holds values up to 1.74 (the
 emissive strips); the brightest texel of any probe is 10,944.
@@ -73,7 +73,7 @@ emissive strips); the brightest texel of any probe is 10,944.
 overlaid field by field. Anything unknown stays as text. Field names come from
 the executable's property table; every `PostProcessInfo` in Packages.bin and
 in the levels reads. Fields neither the type nor the level sets have defaults
-inside the executable, not in the data. `wfu postprocess <level>` prints them
+inside the executable, not in the data. `wf-unpack postprocess <level>` prints them
 and the level export puts them in the scene extras. The dojo: fog and
 `postFXMaterial=/Lotus/Types/ACESPost` from the level, `targetExposure=0.07` and
 `adaptationRateUp=3` from `LevelInfo`; the zone sets `UseLightMap=1`,
@@ -90,7 +90,7 @@ grade, the tone curve chosen by `toneMapType` (`LINEAR`, `UNCHARTED`,
 ported. The tone map a level gets when it sets none is a default in the
 executable.
 
-**Default colours** (`src/palette.rs`, `wfu palette`, `model --suit`). A suit
+**Default colours** (`src/palette.rs`, `wf-unpack palette`, `model --suit`). A suit
 names its body `Mesh`, `DefaultEnergyColor` / `DefaultEnergyColor1` (0..255) and a
 `DefaultCustomization` (helmet, ...). Nothing is picked on a new account, so the
 default look is each material's own `PS:TintColor0..3` and
@@ -112,7 +112,7 @@ own lights (the others name lights of prefabs or sub-levels, which a level
 description does not contain).
 
 **Sky, sun, ambient light, fog and global illumination** (`src/atmosphere.rs`,
-`wfu atmosphere <level> [--json]`, `check-atmosphere`). `Atmosphere::of(&description)` collects what a
+`wf-unpack atmosphere <level> [--json]`, `check-atmosphere`). `Atmosphere::of(&description)` collects what a
 level says about them, with the unit and the source of every value and a list of what it leaves out;
 the glTF export puts the same in the scene `extras` (`atmosphere`, `sky`) and the bridge provider
 returns it beside the scene (`WarframeScene::atmosphere`, see [BRIDGE.md](BRIDGE.md)). What the data

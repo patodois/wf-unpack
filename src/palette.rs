@@ -8,7 +8,11 @@
 //! Mesh=/Lotus/Characters/Tenno/Excalibur/ExcaliburBody_skel.fbx
 //! DefaultEnergyColor={77,176,224,255}        energy colour 1, 0..255 with alpha last
 //! DefaultEnergyColor1={54,146,190,255}       energy colour 2
-//! DefaultCustomization={Helmet={ItemType=...ExcaliburHelmet} BodySkin={...}}
+//! DefaultCustomization={Helmet={ItemType=...ExcaliburHelmet
+//! }
+//! BodySkin={...
+//! }
+//! }
 //! ```
 //!
 //! A new account has no colours picked, so what a Warframe looks like by
