@@ -354,7 +354,7 @@ fn load_model(
         let ibm: Vec<Mat4> = sk
             .inverse_binds
             .iter()
-            .map(|m| Mat4::from_cols_array_2d(&m.map(|r| r)).transpose())
+            .map(|m| Mat4::from_cols_array_2d(m).transpose())
             .collect();
         let joints: Vec<Entity> = sk.joints.iter().map(|&b| bone_entities[b]).collect();
         skin = Some(SkinnedMesh {

@@ -1290,12 +1290,8 @@ fn check_models_cmd(game: &Path) -> Result<()> {
     Ok(())
 }
 
-fn load_packages_bin(game: &Path) -> Result<PackagesBin> {
-    PackagesBin::load(game)
-}
-
 fn props_cmd(game: &Path, path: &str) -> Result<()> {
-    let bin = load_packages_bin(game)?;
+    let bin = PackagesBin::load(game)?;
     let mut texts = bin.texts()?;
     let mut misc = Package::open(&game.join("H.Misc.toc"))?;
     if let Some(raw) = misc.read_path(path)? {
@@ -1320,7 +1316,7 @@ fn props_cmd(game: &Path, path: &str) -> Result<()> {
 
 fn check_packages_cmd(game: &Path) -> Result<()> {
     let started = Instant::now();
-    let bin = load_packages_bin(game)?;
+    let bin = PackagesBin::load(game)?;
     let parsed = started.elapsed().as_secs_f64();
     let mut texts = bin.texts()?;
     let (mut ok, mut with_text, mut bytes, mut largest) = (0usize, 0usize, 0u64, 0usize);
@@ -1361,7 +1357,7 @@ fn check_packages_cmd(game: &Path) -> Result<()> {
 
 fn check_materials_cmd(game: &Path, survey: bool) -> Result<()> {
     let started = Instant::now();
-    let bin = load_packages_bin(game)?;
+    let bin = PackagesBin::load(game)?;
     let mut texts = bin.texts()?;
     let mut head = Package::open(&game.join("H.Misc.toc"))?;
     head.set_nocache();
@@ -1537,7 +1533,7 @@ fn check_materials_cmd(game: &Path, survey: bool) -> Result<()> {
 }
 
 fn find_text_cmd(game: &Path, needle: &str) -> Result<()> {
-    let bin = load_packages_bin(game)?;
+    let bin = PackagesBin::load(game)?;
     let mut texts = bin.texts()?;
     let mut paths: Vec<&str> = bin.paths().collect();
     paths.sort_unstable();

@@ -67,12 +67,6 @@ pub fn probe_cmd(game: &Path, path: &str, out: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-fn fmt_opt<T: std::fmt::Debug>(name: &str, v: &Option<T>, lines: &mut Vec<String>) {
-    if let Some(v) = v {
-        lines.push(format!("  {name}: {v:?}"));
-    }
-}
-
 pub fn postprocess_cmd(game: &Path, path: &str, json: bool) -> Result<()> {
     let d = load_description(game, path)?;
     if json {
@@ -137,10 +131,8 @@ pub fn postprocess_cmd(game: &Path, path: &str, json: bool) -> Result<()> {
                 println!("{line}");
             }
         }
-        let mut unused: Vec<String> = Vec::new();
-        fmt_opt("backdrop", &e.backdrop, &mut unused);
-        for line in unused {
-            println!("{line}");
+        if let Some(b) = &e.backdrop {
+            println!("  backdrop: {b:?}");
         }
     }
     Ok(())
@@ -604,7 +596,7 @@ pub fn check_atmosphere_cmd(game: &Path) -> Result<()> {
 pub fn check_lighting_cmd(game: &Path) -> Result<()> {
     use std::collections::BTreeSet;
     use wf_unpack::cache::Package;
-    use wf_unpack::texture::{Format, TextureHeader};
+    use wf_unpack::texture::TextureHeader;
 
     let started = std::time::Instant::now();
     let mut head = Package::open(&game.join("H.AnimRetarget.toc"))?;
@@ -715,9 +707,7 @@ pub fn check_lighting_cmd(game: &Path) -> Result<()> {
         match result {
             Ok((fmt, _)) => {
                 ok += 1;
-                *formats
-                    .entry(format!("{:?}", fmt.map(|f: Format| f)))
-                    .or_default() += 1;
+                *formats.entry(format!("{fmt:?}")).or_default() += 1;
             }
             Err(e) => {
                 bad += 1;

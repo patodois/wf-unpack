@@ -536,10 +536,6 @@ impl Ctx<'_> {
         if cells.len() > 24 {
             println!("{pad}    ... {} more", cells.len() - 24);
         }
-        if let Some(st) = self.stance {
-            // Leaves with clips of other stances are skipped
-            let _ = st;
-        }
         if depth >= self.max_depth {
             if !self.tree.graph.edges[node].is_empty() {
                 println!("{pad}  ...");

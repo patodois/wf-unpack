@@ -96,7 +96,6 @@ pub struct Shape {
 }
 
 const SERIAL_MATERIALS: u32 = 1;
-const SERIAL_FACE_REMAP: u32 = 2;
 const SERIAL_8BIT: u32 = 4;
 const SERIAL_16BIT: u32 = 8;
 
@@ -140,8 +139,7 @@ pub fn parse_triangle_mesh(data: &[u8]) -> Result<TriangleMesh> {
     } else {
         Vec::new()
     };
-    // The remap table follows when flagged; the rest is search structures
-    let _ = SERIAL_FACE_REMAP;
+    // The face remap table follows when flag 2 is set; the rest is search structures
     Ok(TriangleMesh {
         vertices,
         indices,
