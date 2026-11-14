@@ -95,8 +95,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{bail, ensure, Context, Result};
 use rewrite_bridge::{
-    AnimatedModel, AssetInfo, AssetKind, BoxError, Image, Material, Mesh, Model, Node, Provider,
-    Skin,
+    AnimatedModel, Animation as BridgeAnimation, AssetInfo, AssetKind, BoxError, Image, Material,
+    Mesh, Model, Node, Provider, Skin,
 };
 
 use crate::animation::{self, AnimHeader, KIND_ANIMATION};
@@ -672,37 +672,90 @@ impl Warframe {
                     continue;
                 }
             };
-            let single = clips.len() == 1;
-            // The entity's keys, then the clip's own header text over them
-            let mut spec = clip_spec(&mut types, &e.path)?;
-            spec.apply_header(&common.attributes)
-                .with_context(|| e.path.clone())?;
-            for c in clips.iter().filter(|c| usable.contains(&c.skeleton_index)) {
-                let name = if single {
-                    e.path.clone()
-                } else {
-                    format!("{}#{}:{}", e.path, c.skeleton, c.name)
-                };
-                let nodes: Vec<usize> = c.bones.iter().map(|b| node_of[&b.name]).collect();
-                let converted = bridge_anim::convert(c, &nodes, &name, Some(spec.clone()))
-                    .and_then(|(a, info)| {
-                        a.validate(node_count).map_err(|e| anyhow::anyhow!("{e}"))?;
-                        Ok((a, info))
-                    });
-                match converted {
-                    Ok((a, info)) => {
+            let target = ClipTarget {
+                node_of: &node_of,
+                node_count,
+            };
+            let outcomes = file_clips(
+                &mut types,
+                &target,
+                &e.path,
+                &common.attributes,
+                &clips,
+                &usable,
+            );
+            for outcome in outcomes {
+                match outcome {
+                    Ok((name, a, info)) => {
                         out.info.insert(name, info);
                         out.model.animations.push(a);
                     }
-                    Err(err) => out.skipped.push(SkippedClip {
-                        path: name,
-                        reason: format!("{err:#}"),
-                    }),
+                    Err(skipped) => out.skipped.push(skipped),
                 }
             }
         }
         Ok(())
     }
+}
+
+/// The model the clips of a file are converted for: its node per bone name and its node count.
+struct ClipTarget<'a> {
+    node_of: &'a HashMap<String, usize>,
+    node_count: usize,
+}
+
+/// A clip converted for the model, with its name and data, or the reason it is not.
+type ClipOutcome = std::result::Result<(String, BridgeAnimation, ClipInfo), SkippedClip>;
+
+/// Converts the decoded clips of the file at `path` whose skeleton is in `usable`, with the
+/// entity's keys and then the file's header text (`attributes`) over them. When that text cannot
+/// be read, the file is skipped with the reason, as a file whose header or body cannot be read is.
+fn file_clips(
+    types: &mut TypeResolver,
+    target: &ClipTarget,
+    path: &str,
+    attributes: &str,
+    clips: &[animation::Animation],
+    usable: &[usize],
+) -> Vec<ClipOutcome> {
+    let single = clips.len() == 1;
+    // The entity's keys, then the clip's own header text over them
+    let spec = clip_spec(types, path).and_then(|mut spec| {
+        spec.apply_header(attributes)?;
+        Ok(spec)
+    });
+    let spec = match spec {
+        Ok(s) => s,
+        Err(err) => {
+            return vec![Err(SkippedClip {
+                path: path.to_string(),
+                reason: format!("attribute text not read: {err:#}"),
+            })]
+        }
+    };
+    let mut out = Vec::new();
+    for c in clips.iter().filter(|c| usable.contains(&c.skeleton_index)) {
+        let name = if single {
+            path.to_string()
+        } else {
+            format!("{}#{}:{}", path, c.skeleton, c.name)
+        };
+        let nodes: Vec<usize> = c.bones.iter().map(|b| target.node_of[&b.name]).collect();
+        let converted =
+            bridge_anim::convert(c, &nodes, &name, Some(spec.clone())).and_then(|(a, info)| {
+                a.validate(target.node_count)
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+                Ok((a, info))
+            });
+        out.push(match converted {
+            Ok((a, info)) => Ok((name, a, info)),
+            Err(err) => Err(SkippedClip {
+                path: name,
+                reason: format!("{err:#}"),
+            }),
+        });
+    }
+    out
 }
 
 /// Halves an image until it fits `max` (a box filter over 2x2 blocks).
@@ -946,6 +999,78 @@ mod tests {
             .unwrap();
         assert!(!model.meshes.is_empty());
         assert!(wf.clip_info("nothing").is_none());
+    }
+
+    /// A one-bone clip of 1 s on the skeleton `Tenno`.
+    fn one_bone_clip(path: &str) -> animation::Animation {
+        let track = animation::BoneTrack {
+            flags: 0,
+            initial_rotation: [0.0, 0.0, 0.0, 1.0],
+            initial_translation: [0.0, 1.0, 0.0],
+            translation: None,
+            rotation: None,
+            scale: None,
+        };
+        animation::Animation {
+            path: path.into(),
+            skeleton: "Tenno".into(),
+            skeleton_index: 0,
+            name: "Take 001".into(),
+            bones: vec![animation::AnimBone {
+                name: "ROOT".into(),
+                parent: None,
+            }],
+            duration: 1.0,
+            times: vec![0.0, 1.0],
+            tracks: vec![track],
+            events: Vec::new(),
+            attributes: String::new(),
+            root_rotation: [0.0, 0.0, 0.0, 1.0],
+            root_translation: [0.0; 3],
+        }
+    }
+
+    /// A file whose header text cannot be read used to fail the whole load; its clips are now
+    /// skipped with the reason, like every other clip that cannot be loaded.
+    #[test]
+    fn a_clip_whose_attribute_text_fails_is_skipped_with_the_reason() {
+        let bin = PackagesBin::parse(&crate::packages::tests::build(&[])).unwrap();
+        let mut types = TypeResolver::new(&bin).unwrap();
+        let node_of = HashMap::from([("ROOT".to_string(), 1)]);
+        let target = ClipTarget {
+            node_of: &node_of,
+            node_count: 2,
+        };
+        let (good, bad) = (
+            "/Lotus/Animations/A_anim.fbx",
+            "/Lotus/Animations/B_anim.fbx",
+        );
+        let mut outcomes = Vec::new();
+        for (path, attributes) in [(good, "Attribs={\nRate=2\n}\n"), (bad, "Attribs={\n")] {
+            let clips = [one_bone_clip(path)];
+            outcomes.extend(file_clips(
+                &mut types,
+                &target,
+                path,
+                attributes,
+                &clips,
+                &[0],
+            ));
+        }
+        assert_eq!(outcomes.len(), 2);
+        let Ok((name, _, _)) = &outcomes[0] else {
+            panic!("{:?}", outcomes[0].as_ref().err());
+        };
+        assert_eq!(name, good);
+        let Err(skipped) = &outcomes[1] else {
+            panic!("the clip with a broken header text was loaded");
+        };
+        assert_eq!(skipped.path, bad);
+        assert!(
+            skipped.reason.contains("attribute text"),
+            "{}",
+            skipped.reason
+        );
     }
 
     #[test]

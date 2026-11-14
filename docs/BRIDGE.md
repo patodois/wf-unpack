@@ -155,8 +155,9 @@ a filter that matches more than 2,000 clips is an error that says so (`with_max_
   player's bullet jump).
 - To make the keys valid for the bridge, times are clamped to the clip and keys that do not come after the
   previous one are dropped (none were, in all 8,314 clips), and rotations are normalised. Files that
-  cannot be read (36 in the game, see [FORMATS.md](FORMATS.md#animations)) and clips with values the bridge cannot hold are
-  left out and listed in `skipped` with the reason.
+  cannot be read (36 in the game, see [FORMATS.md](FORMATS.md#animations)), files whose header text or
+  entity text cannot be read, and clips with values the bridge cannot hold are left out and listed in
+  `skipped` with the reason.
 - Sockets and emissive strengths are not provided. The attachment bones (`GAME_R1_WEAPON1` and the like) are
   nodes of the model; `WeaponBone=GAME_R1_WEAPON1` is the only attachment the player data names.
 
