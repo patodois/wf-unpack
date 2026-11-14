@@ -1662,3 +1662,52 @@ fn check_bridge_cmd(game: &Path, textures: bool, filter: &str, limit: Option<usi
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_join_keeps_entry_paths_inside_the_output_folder() {
+        let out = Path::new("out");
+        assert_eq!(
+            safe_join(out, "/Lotus/A/b.png"),
+            Some(out.join("Lotus/A/b.png"))
+        );
+        for evil in ["/../up", "/Lotus/../../up", "../x", "/a/../../x"] {
+            assert!(safe_join(out, evil).is_none(), "{evil:?}");
+        }
+    }
+
+    /// On Windows a drive prefix, a root and `\` are path syntax: every one of these would leave
+    /// the output folder if it were joined as it is.
+    #[cfg(windows)]
+    #[test]
+    fn safe_join_refuses_drive_prefixes_and_backslash_paths_on_windows() {
+        let out = Path::new("out");
+        for evil in [
+            "C:x",
+            "C:\\x",
+            "/C:/x",
+            "\\x",
+            "/\\x",
+            "a\\..\\..\\b",
+            "\\\\server\\share\\x",
+            "\\\\?\\C:\\x",
+        ] {
+            assert!(safe_join(out, evil).is_none(), "{evil:?}");
+        }
+        // A backslash between ordinary names is a separator there, and stays inside
+        assert_eq!(safe_join(out, "/a\\b.png"), Some(out.join("a\\b.png")));
+    }
+
+    /// Elsewhere a backslash or a colon is part of a file name.
+    #[cfg(unix)]
+    #[test]
+    fn safe_join_takes_backslashes_as_name_characters_on_unix() {
+        let out = Path::new("out");
+        let joined = safe_join(out, "/a\\..\\..\\b").unwrap();
+        assert_eq!(joined.parent(), Some(out));
+        assert_eq!(safe_join(out, "/C:x"), Some(out.join("C:x")));
+    }
+}
