@@ -210,7 +210,7 @@ pub fn glob_match(pattern: &str, path: &str) -> bool {
 pub fn clip_filter_matches(filter: &str, path: &str) -> bool {
     filter.split('|').any(|f| {
         if f.contains(['*', '?']) {
-            let anchored = if f.starts_with('*') {
+            let anchored = if f.starts_with("**") {
                 f.to_string()
             } else if f.starts_with('/') {
                 format!("**{f}")
@@ -325,6 +325,11 @@ pub(crate) mod tests {
         assert!(clip_filter_matches("/Bow/|/Sword/", clip));
         assert!(!clip_filter_matches("Tenno/Movement/Bow/", clip));
         assert!(!clip_filter_matches("/Tenno/Movement/*_anim.fbx", clip));
+        // a single leading `*` is anchored like any other start; only `**` is kept as it is
+        assert!(clip_filter_matches("*Forward_anim.fbx", clip));
+        assert!(clip_filter_matches("*_anim.fbx", clip));
+        assert!(clip_filter_matches("**/JogForward_anim.fbx", clip));
+        assert!(!clip_filter_matches("*Backward_anim.fbx", clip));
         assert!(!glob_match("/exact", "/exactly"));
     }
 }
