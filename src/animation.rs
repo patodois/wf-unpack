@@ -699,9 +699,25 @@ impl AnimationPackages {
         self.body.set_nocache();
     }
 
-    /// Every `H.Misc` entry, in the order of the table of contents.
+    /// Every `H.Misc` entry, in the order of the table of contents, superseded duplicates included
+    /// (see [`AnimationPackages::is_live`]).
     pub fn entries(&self) -> &[Entry] {
         &self.head.toc.entries
+    }
+
+    /// The live `H.Misc` entries, in the order of the table of contents (see [`crate::toc::Toc::live_entries`]).
+    pub fn live_entries(&self) -> impl Iterator<Item = &Entry> {
+        self.head.toc.live_entries()
+    }
+
+    /// Whether `entries()[index]` is the live entry of its path (see [`crate::toc::Toc::is_live`]).
+    pub fn is_live(&self, index: usize) -> bool {
+        self.head.toc.is_live(index)
+    }
+
+    /// The live `H.Misc` entry of a path.
+    pub fn get(&self, path: &str) -> Option<&Entry> {
+        self.head.toc.get(path)
     }
 
     /// The raw `H.Misc` bytes of an entry.

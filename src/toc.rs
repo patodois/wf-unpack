@@ -22,7 +22,8 @@
 //!
 //! A path can appear more than once (seven times in `H.Misc`, e.g.
 //! `/Packages.bin`); the later entry is the live one and the earlier has a
-//! zero time. [`Toc::get`] returns the later one.
+//! zero time. [`Toc::get`] returns the later one, and [`Toc::live_entries`]
+//! leaves the earlier ones out.
 
 use std::collections::HashMap;
 
@@ -134,6 +135,23 @@ impl Toc {
 
     pub fn get(&self, path: &str) -> Option<&Entry> {
         self.by_path.get(path).map(|&i| &self.entries[i])
+    }
+
+    /// Whether `entries[index]` is the live entry of its path, the one [`Toc::get`] returns.
+    pub fn is_live(&self, index: usize) -> bool {
+        self.entries
+            .get(index)
+            .is_some_and(|e| self.by_path.get(&e.path) == Some(&index))
+    }
+
+    /// The entries [`Toc::get`] can return, in .toc order: a path that appears more than once
+    /// yields only its later entry.
+    pub fn live_entries(&self) -> impl Iterator<Item = &Entry> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| self.is_live(i))
+            .map(|(_, e)| e)
     }
 }
 
@@ -251,6 +269,28 @@ pub(crate) mod tests {
         assert_eq!((b.offset, b.comp_len, b.len, b.time), (10, 5, 20, 1234));
         assert!(b.is_compressed());
         assert!(!toc.get("/top").unwrap().is_compressed());
+    }
+
+    #[test]
+    fn a_duplicated_path_has_one_live_entry_the_later_one() {
+        let raw = toc(&[
+            entry(-1, 0, 0, 0, "Lotus"),
+            entry(0, 4, 4, 1, "a.txt"),
+            entry(4, 2, 2, 0, "top"),
+            entry(6, 8, 8, 1, "a.txt"),
+        ]);
+        let toc = Toc::parse(&raw).unwrap();
+        assert_eq!(toc.entries.len(), 3);
+        assert_eq!(toc.get("/Lotus/a.txt").unwrap().offset, 6);
+        let live: Vec<_> = toc
+            .live_entries()
+            .map(|e| (e.path.as_str(), e.offset))
+            .collect();
+        assert_eq!(live, [("/top", 4), ("/Lotus/a.txt", 6)]);
+        assert_eq!(
+            (0..3).map(|i| toc.is_live(i)).collect::<Vec<_>>(),
+            [false, true, true]
+        );
     }
 
     #[test]

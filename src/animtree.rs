@@ -1386,8 +1386,7 @@ impl GraphPackages {
     pub fn fsm_paths(&self) -> Vec<String> {
         self.misc_head
             .toc
-            .entries
-            .iter()
+            .live_entries()
             .filter(|e| e.path.ends_with(".animfsm"))
             .map(|e| e.path.clone())
             .collect()
@@ -1397,8 +1396,7 @@ impl GraphPackages {
     pub fn tree_paths(&self) -> Vec<String> {
         self.tree_head
             .toc
-            .entries
-            .iter()
+            .live_entries()
             .filter(|e| e.path.ends_with(".animtree"))
             .map(|e| e.path.clone())
             .collect()

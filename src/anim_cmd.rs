@@ -40,7 +40,7 @@ fn model_bones(game: &Path, path: &str) -> Result<Vec<String>> {
 pub fn anim_cmd(game: &Path, target: &str, filter: Option<&str>) -> Result<()> {
     let mut pk = AnimationPackages::open(game)?;
     // A path in the packages is either one clip or a model; anything else is a skeleton name
-    let entry = pk.entries().iter().find(|e| e.path == target).cloned();
+    let entry = pk.get(target).cloned();
     if let Some(e) = &entry {
         if let Some((raw, _)) = pk.header(e)? {
             let clips = pk.decode_with(&e.path, &raw)?;
@@ -56,7 +56,11 @@ pub fn anim_cmd(game: &Path, target: &str, filter: Option<&str>) -> Result<()> {
     let mut count = 0;
     for i in 0..pk.entries().len() {
         let e = pk.entries()[i].clone();
-        if !may_be_animation(&e) || filter.is_some_and(|f| !clip_filter_matches(f, &e.path)) {
+        // A superseded duplicate of a path is not read
+        if !pk.is_live(i)
+            || !may_be_animation(&e)
+            || filter.is_some_and(|f| !clip_filter_matches(f, &e.path))
+        {
             continue;
         }
         let Some((_, h)) = pk.header(&e)? else {
@@ -173,7 +177,8 @@ pub fn clips_for_skin(game: &Path, skin: &SceneSkin, filter: &str) -> Result<Vec
     let (mut wrong_skeleton, mut seen) = (0usize, 0usize);
     for i in 0..pk.entries().len() {
         let e = pk.entries()[i].clone();
-        if !may_be_animation(&e) || !clip_filter_matches(filter, &e.path) {
+        // A superseded duplicate of a path is not read
+        if !pk.is_live(i) || !may_be_animation(&e) || !clip_filter_matches(filter, &e.path) {
             continue;
         }
         let Some((raw, h)) = pk.header(&e)? else {
@@ -298,7 +303,8 @@ pub fn check_anims_cmd(game: &Path) -> Result<()> {
     let started = Instant::now();
     let mut pk = AnimationPackages::open(game)?;
     pk.set_nocache();
-    let mut order: Vec<usize> = (0..pk.entries().len()).collect();
+    // Superseded duplicates of a path are not read
+    let mut order: Vec<usize> = (0..pk.entries().len()).filter(|&i| pk.is_live(i)).collect();
     // One forward pass over the .cache
     order.sort_by_key(|&i| pk.entries()[i].offset);
     let (mut files, mut clips, mut failed_files) = (0usize, 0usize, 0usize);

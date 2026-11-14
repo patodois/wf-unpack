@@ -836,8 +836,7 @@ pub fn animtree_cmd(
     refs.dedup();
     let wanted: HashSet<&str> = refs.iter().map(String::as_str).collect();
     let found: HashMap<String, wf_unpack::toc::Entry> = anim
-        .entries()
-        .iter()
+        .live_entries()
         .filter(|e| wanted.contains(e.path.as_str()))
         .map(|e| (e.path.clone(), e.clone()))
         .collect();

@@ -793,7 +793,7 @@ fn textures_cmd(game: &Path) -> Result<()> {
     let size = |pkg: &Package, path: &str| pkg.toc.get(path).map_or(0, |e| e.len as usize);
     let mut stats: BTreeMap<String, usize> = BTreeMap::new();
     let mut examples: BTreeMap<String, String> = BTreeMap::new();
-    let entries = header_pkg.toc.entries.clone();
+    let entries: Vec<_> = header_pkg.toc.live_entries().cloned().collect();
     for e in &entries {
         let outcome = header_pkg
             .read(e)
@@ -833,7 +833,7 @@ fn kinds_cmd(path: &Path) -> Result<()> {
     let mut pkg = Package::open(path)?;
     let mut kinds: BTreeMap<u16, (usize, String)> = BTreeMap::new();
     let mut failed = 0;
-    let entries = pkg.toc.entries.clone();
+    let entries: Vec<_> = pkg.toc.live_entries().cloned().collect();
     for e in &entries {
         match pkg.read(e).and_then(|raw| CommonHeader::parse(&raw)) {
             Ok(h) => kinds.entry(h.kind).or_insert_with(|| (0, e.path.clone())).0 += 1,

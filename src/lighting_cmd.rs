@@ -381,8 +381,7 @@ pub fn check_atmosphere_cmd(game: &Path) -> Result<()> {
     let mut body = Package::open(&game.join("B.AnimRetarget.toc"))?;
     let levels: Vec<String> = head
         .toc
-        .entries
-        .iter()
+        .live_entries()
         .filter(|e| e.path.ends_with(".level"))
         .map(|e| e.path.clone())
         .collect();
@@ -616,8 +615,7 @@ pub fn check_lighting_cmd(game: &Path) -> Result<()> {
     let mut body = Package::open(&game.join("B.AnimRetarget.toc"))?;
     let levels: Vec<String> = head
         .toc
-        .entries
-        .iter()
+        .live_entries()
         .filter(|e| e.path.ends_with(".level"))
         .map(|e| e.path.clone())
         .collect();
