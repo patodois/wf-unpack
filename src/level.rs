@@ -49,6 +49,7 @@ use crate::ee::{self, Attributes, Value};
 use crate::header::CommonHeader;
 use crate::material::{folder, parse_properties, resolve_path, Material};
 use crate::packages::{PackagesBin, TextReader};
+use crate::pbr::srgb_to_linear;
 use crate::physx::Shape;
 use crate::postprocess::{
     overlay_tables, EnvironmentLighting, LightingParams, PostFxMaterial, ZoneLighting,
@@ -669,6 +670,80 @@ pub struct Light {
     pub direction: Option<[f32; 3]>,
     /// Every attribute as text.
     pub attributes: Vec<(String, String)>,
+}
+
+/// How a [`Light`] reads as a punctual light (glTF `KHR_lights_punctual`, or a bridge light): the
+/// decisions that the rewrite-bridge provider (`bridge_scene::convert_light`) and the glTF level
+/// export share, so that both write the same light.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PunctualLight {
+    /// Linear RGB: `Color / 255` decoded from sRGB. The colours match the usual sRGB values of the
+    /// stored `Temperature` (2800 K is 255, 174, 94; 10000 K is 204, 220, 255), which is why they
+    /// are read as sRGB; the data does not say. `None` without `Color`.
+    pub color: Option<[f32; 3]>,
+    /// The outer cone of a spot in radians, `Angle / 2` capped at pi/2 (`Angle` is read as the
+    /// full cone angle in degrees). `None` for a point light: no `Angle`, an `Angle` of 0 (about
+    /// 1,000 lights, read as "no cone"), an `OMNI` type, or an unusable `Angle`.
+    pub outer_cone: Option<f32>,
+    /// `Angle` is negative or not finite on a type that is not `OMNI`.
+    pub angle_unusable: bool,
+    /// The light's position, turned right-handed.
+    pub translation: [f32; 3],
+    /// The rotation of a light that shines along its local -z, as glTF and the bridge do, in the
+    /// right-handed space: the object's rotation turned right-handed, then a half turn about y,
+    /// because the game's light is read as shining along its local +z. **Unverified:** the data
+    /// does not state the axis; +z is chosen because, of the spot lights, the local +z axis is the
+    /// one that points downward in half of them (the others in at most a tenth), as ceiling lights
+    /// do. `None` when the stored rotation has length zero or is not finite.
+    pub rotation: Option<[f32; 4]>,
+}
+
+/// Reads the colour space, cone and axis of a light (see [`PunctualLight`]).
+pub fn punctual_light(l: &Light) -> PunctualLight {
+    let omni = l.light_type.as_deref().is_some_and(|t| t.contains("OMNI"));
+    let (outer_cone, angle_unusable) = match l.angle.filter(|_| !omni) {
+        Some(a) if a.is_finite() && a > 0.0 => (
+            Some((a.to_radians() / 2.0).min(std::f32::consts::FRAC_PI_2)),
+            false,
+        ),
+        // An `Angle` of 0 (about 1,000 lights) is read as "no cone": a point light
+        Some(0.0) | None => (None, false),
+        Some(_) => (None, true),
+    };
+    let rh = Transform {
+        translation: l.position,
+        rotation: l.rotation,
+        scale: [1.0; 3],
+    }
+    .to_right_handed();
+    PunctualLight {
+        color: l
+            .color
+            .map(|c| [c[0], c[1], c[2]].map(|c| srgb_to_linear(c / 255.0))),
+        outer_cone,
+        angle_unusable,
+        translation: rh.translation,
+        // glTF and the bridge shine along -z, the game's light along +z: a half turn about y
+        rotation: unit(mul(rh.rotation, [0.0, 1.0, 0.0, 0.0])),
+    }
+}
+
+/// A quaternion product `a * b` (x, y, z, w): `b` first, then `a`.
+pub(crate) fn mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let [ax, ay, az, aw] = a;
+    let [bx, by, bz, bw] = b;
+    [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
+}
+
+/// `q` scaled to length 1, or `None` when its length is zero or not finite.
+pub(crate) fn unit(q: [f32; 4]) -> Option<[f32; 4]> {
+    let n = q.iter().map(|c| c * c).sum::<f32>().sqrt();
+    (n.is_finite() && n > 1e-6).then(|| q.map(|c| c / n))
 }
 
 /// A blocking or trigger volume with the dimensions the level gives it.
@@ -2034,5 +2109,65 @@ pub(crate) mod tests {
         let kind_at = CommonHeader::parse(&h).unwrap().len - 4;
         wrong_kind[kind_at] = 102;
         assert!(RawLevel::parse(&wrong_kind, &b).is_err());
+    }
+}
+
+#[cfg(test)]
+mod punctual_tests {
+    use super::*;
+
+    fn light(angle: f32) -> Light {
+        Light {
+            position: [10.0, 4.0, 5.0],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            color: Some([204.0, 220.0, 255.0, 255.0]),
+            lumens: Some(10000.0),
+            radius: Some(30.0),
+            angle: Some(angle),
+            ..Light::default()
+        }
+    }
+
+    /// Where a rotation (x, y, z, w) takes a vector.
+    fn rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+        let r = mul(mul(q, [v[0], v[1], v[2], 0.0]), [-q[0], -q[1], -q[2], q[3]]);
+        [r[0], r[1], r[2]]
+    }
+
+    #[test]
+    fn a_light_reads_as_linear_colour_a_cone_or_none_and_a_turned_axis() {
+        let p = punctual_light(&light(100.0));
+        let c = p.color.unwrap();
+        assert!((c[0] - 0.604).abs() < 1e-3, "{c:?}");
+        assert!((c[1] - 0.716).abs() < 1e-3, "{c:?}");
+        assert_eq!(c[2], 1.0);
+        assert!((p.outer_cone.unwrap() - 50f32.to_radians()).abs() < 1e-6);
+        assert!(!p.angle_unusable);
+        assert_eq!(p.translation, [-10.0, 4.0, 5.0]);
+        // With no rotation the light's -z goes to +z: the game's light shines along +z
+        let d = rotate(p.rotation.unwrap(), [0.0, 0.0, -1.0]);
+        assert!((d[2] - 1.0).abs() < 1e-6 && d[0].abs() < 1e-6 && d[1].abs() < 1e-6);
+        // An angle of 0 is no cone; neither is an OMNI type; a wide angle stops at a right angle
+        assert_eq!(punctual_light(&light(0.0)).outer_cone, None);
+        assert!(!punctual_light(&light(0.0)).angle_unusable);
+        let mut omni = light(100.0);
+        omni.light_type = Some("OMNI_SHADOWMAP".into());
+        assert_eq!(punctual_light(&omni).outer_cone, None);
+        assert_eq!(
+            punctual_light(&light(180.0)).outer_cone,
+            Some(std::f32::consts::FRAC_PI_2)
+        );
+        // A negative or non-finite angle is no cone, and says so
+        for a in [-5.0, f32::NAN, f32::INFINITY] {
+            let p = punctual_light(&light(a));
+            assert_eq!(p.outer_cone, None);
+            assert!(p.angle_unusable, "{a}");
+        }
+        // No colour, no rotation
+        let mut l = light(100.0);
+        l.color = None;
+        l.rotation = [0.0; 4];
+        let p = punctual_light(&l);
+        assert_eq!((p.color, p.rotation), (None, None));
     }
 }

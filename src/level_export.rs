@@ -13,7 +13,7 @@ use crate::atmosphere::Atmosphere;
 use crate::cache::Package;
 use crate::gltf::{LevelWriter, ModelHandle};
 use crate::gltf::{Material as GltfMaterial, Slot};
-use crate::level::{InstanceRole, LevelDescription, Transform};
+use crate::level::{punctual_light, InstanceRole, LevelDescription, Transform};
 use crate::lightmap::LightmapPage;
 use crate::material::{folder, output_stem, resolve_path};
 use crate::model::{Model, ModelHeader};
@@ -594,31 +594,31 @@ pub fn export_level(
 
     // Lights, spawns and volumes as nodes with the level's values in extras
     for l in &d.lights {
-        let t = Transform {
-            translation: l.position,
-            rotation: l.rotation,
-            ..Transform::IDENTITY
-        };
-        let rgb = l
-            .color
-            .map_or([1.0; 3], |c| [c[0] / 255.0, c[1] / 255.0, c[2] / 255.0]);
-        let spot = l
-            .angle
-            .filter(|_| !l.light_type.as_deref().is_some_and(|t| t.contains("OMNI")));
-        let mut light =
-            json!({"type": if spot.is_some() { "spot" } else { "point" }, "color": rgb});
-        if let Some(a) = spot {
-            light["spot"] =
-                json!({"outerConeAngle": (a.to_radians() / 2.0).min(std::f32::consts::FRAC_PI_2)});
+        // The provider's reading (linear colour, cone, axis): see `level::punctual_light`. A light
+        // the provider leaves out is still written; an unusable `Angle` gives a point light
+        let p = punctual_light(l);
+        let mut light = json!({
+            "type": if p.outer_cone.is_some() { "spot" } else { "point" },
+            "color": p.color.unwrap_or([1.0; 3]),
+        });
+        if let Some(a) = p.outer_cone {
+            light["spot"] = json!({ "outerConeAngle": a });
         }
         if let Some(r) = l.radius {
             light["range"] = json!(r);
         }
         let idx = w.add_light(light);
-        let mut node = node_for(
-            &t,
-            &format!("{}light {}", l.scope, short_name(&l.type_path)),
-            json!({
+        // The node is already right-handed, with the half turn; a rotation of length zero is
+        // read as none, as `Transform::matrix` does
+        let placed = Transform {
+            translation: p.translation,
+            rotation: p.rotation.unwrap_or([0.0, 1.0, 0.0, 0.0]),
+            ..Transform::IDENTITY
+        };
+        let mut node = json!({
+            "name": format!("{}light {}", l.scope, short_name(&l.type_path)),
+            "matrix": column_major(placed.matrix()),
+            "extras": json!({
                 "light": true,
                 "type": l.type_path, "scope": l.scope, "object": l.object,
                 "color": l.color, "temperature": l.temperature, "colorMode": l.color_mode,
@@ -631,7 +631,7 @@ pub fn export_level(
                 "indexLightmap": l.attributes.iter().find(|(k, _)| k == "IndexLightmap").map(|(_, v)| v.clone()),
                 "lightCache": l.attributes.iter().find(|(k, _)| k == "LightCache").map(|(_, v)| v.clone()),
             }),
-        );
+        });
         node["extensions"] = json!({"KHR_lights_punctual": {"light": idx}});
         w.add_node(node);
         report.lights += 1;

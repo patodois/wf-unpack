@@ -65,6 +65,10 @@ Where things are:
   an illuminance; 1,046 lights with `Lumens` have no `Color`; 8,073 start with `On=0`. Of the spot lights, the local +z axis is the one that points downward in half of them
   (every other axis in at most a tenth, except the unrotated lights' -y), which is why the bridge scene
   reads +z as the direction a light shines; the data does not state it.
+  The glTF export follows the same reading as the bridge scene (`level::punctual_light`): the colour is
+  sRGB decoded to linear, an `Angle` of 0, an `OMNI` type or an `Angle` that is negative or not finite
+  gives a point light, and a spot's node is turned so that its -z points along the game's +z. The
+  axis is still unverified. The raw values stay in `extras` as they are.
 - **Collision.** A model header lists its PhysX shapes and `B.` starts with
   their cooked data (module docs of `physx.rs`). Types 5 and 6 are cooked PhysX
   3.4 convex and triangle meshes, read for every shape in the game files;

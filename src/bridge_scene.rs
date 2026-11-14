@@ -63,7 +63,7 @@ use rewrite_bridge::{
 use crate::atmosphere::{is_engine_default, Atmosphere};
 use crate::bridge::{Warframe, COLLISION_SUFFIX};
 use crate::collision::shape_mesh;
-use crate::level::{self, EnvironmentKind, LevelDescription};
+use crate::level::{self, punctual_light, unit, EnvironmentKind, LevelDescription};
 use crate::pbr::{linear_to_srgb, srgb_to_linear};
 use crate::probe::Probe;
 
@@ -171,23 +171,6 @@ pub struct WarframeScene {
 
 const FOUR_PI: f32 = 4.0 * std::f32::consts::PI;
 
-/// A quaternion product `a * b` (x, y, z, w): `b` first, then `a`.
-fn mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    let [ax, ay, az, aw] = a;
-    let [bx, by, bz, bw] = b;
-    [
-        aw * bx + ax * bw + ay * bz - az * by,
-        aw * by - ax * bz + ay * bw + az * bx,
-        aw * bz + ax * by - ay * bx + az * bw,
-        aw * bw - ax * bx - ay * by - az * bz,
-    ]
-}
-
-fn unit(q: [f32; 4]) -> Option<[f32; 4]> {
-    let n = q.iter().map(|c| c * c).sum::<f32>().sqrt();
-    (n.is_finite() && n > 1e-6).then(|| q.map(|c| c / n))
-}
-
 /// The placement of an object as a bridge transform, or `None` when the bridge cannot hold it.
 pub fn to_bridge(t: &level::Transform) -> Option<Transform> {
     let rh = t.to_right_handed();
@@ -205,6 +188,9 @@ pub fn to_bridge(t: &level::Transform) -> Option<Transform> {
 pub type LeftOut = &'static str;
 
 /// Turns a level light into a bridge light.
+///
+/// The colour space, the cone and the axis are read by [`level::punctual_light`], which the glTF
+/// level export uses too; this function adds what the bridge cannot hold (the reasons below).
 ///
 /// | level | bridge | how |
 /// |---|---|---|
@@ -244,36 +230,30 @@ pub fn convert_light(l: &level::Light, include_hidden: bool) -> Result<Light, Le
     if !(lumens.is_finite() && lumens > 0.0) {
         return Err("Lumens not positive");
     }
+    // Colour space, cone and axis are read by `level::punctual_light`, which the glTF level
+    // export shares; what this function adds is what the bridge cannot hold
+    let p = punctual_light(l);
     let color = l.color.ok_or("no Color")?;
-    let rgb = [color[0], color[1], color[2]];
-    if rgb
+    if [color[0], color[1], color[2]]
         .iter()
         .any(|c| !c.is_finite() || !(0.0..=255.0).contains(c))
     {
         return Err("Color outside 0..255");
     }
     let range = l.radius.filter(|r| r.is_finite() && *r > 0.0);
-    let omni = l.light_type.as_deref().is_some_and(|t| t.contains("OMNI"));
-    let kind = match l.angle.filter(|_| !omni) {
-        Some(a) if a.is_finite() && a > 0.0 => LightKind::Spot {
+    if p.angle_unusable {
+        return Err("Angle negative or not finite");
+    }
+    let kind = match p.outer_cone {
+        Some(outer_cone_angle) => LightKind::Spot {
             range,
             inner_cone_angle: 0.0,
-            outer_cone_angle: (a.to_radians() / 2.0).min(std::f32::consts::FRAC_PI_2),
+            outer_cone_angle,
         },
-        // An `Angle` of 0 (about 1,000 lights) is read as "no cone": a point light
-        Some(0.0) => LightKind::Point { range },
-        Some(_) => return Err("Angle negative or not finite"),
         None => LightKind::Point { range },
     };
-    let place = level::Transform {
-        translation: l.position,
-        rotation: l.rotation,
-        scale: [1.0; 3],
-    };
-    let rh = place.to_right_handed();
-    // The bridge shines along -z, the game's light along +z (unverified): a half turn about y
-    let rotation = unit(mul(rh.rotation, [0.0, 1.0, 0.0, 0.0])).ok_or("rotation of length zero")?;
-    if rh.translation.iter().any(|c| !c.is_finite()) {
+    let rotation = p.rotation.ok_or("rotation of length zero")?;
+    if p.translation.iter().any(|c| !c.is_finite()) {
         return Err("position not finite");
     }
     Ok(Light {
@@ -283,10 +263,10 @@ pub fn convert_light(l: &level::Light, include_hidden: bool) -> Result<Light, Le
             l.type_path.rsplit('/').next().unwrap_or(&l.type_path)
         ),
         kind,
-        color: rgb.map(|c| srgb_to_linear(c / 255.0)),
+        color: p.color.ok_or("no Color")?,
         intensity: lumens / FOUR_PI,
         transform: Transform {
-            translation: rh.translation,
+            translation: p.translation,
             rotation,
             scale: [1.0; 3],
         },
@@ -671,6 +651,7 @@ pub fn load_scene(wf: &Warframe, id: &str) -> Result<Scene> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::level::mul;
 
     fn light() -> level::Light {
         level::Light {
@@ -682,6 +663,176 @@ mod tests {
             lumens: Some(10000.0),
             radius: Some(30.0),
             ..level::Light::default()
+        }
+    }
+
+    /// The inputs of the pinned outputs below.
+    fn pinned_inputs() -> Vec<level::Light> {
+        let mut out = Vec::new();
+        out.push(light());
+        let mut l = light();
+        l.color = Some([204.0, 220.0, 255.0, 255.0]);
+        l.angle = Some(100.0);
+        out.push(l.clone());
+        l.rotation = [0.1, -0.2, 0.3, 0.9];
+        l.position = [-1.5, 2.25, 1e5];
+        out.push(l.clone());
+        l.angle = Some(0.0);
+        out.push(l.clone());
+        l.angle = Some(170.0);
+        l.light_type = Some("SPOT_SHADOWMAP".into());
+        l.color = Some([12.5, 0.0, 128.0, 0.0]);
+        l.radius = None;
+        out.push(l.clone());
+        l.light_type = Some("OMNI".into());
+        out.push(l.clone());
+        l.light_type = None;
+        l.angle = Some(-5.0);
+        out.push(l.clone());
+        l.angle = Some(f32::NAN);
+        out.push(l.clone());
+        l.angle = Some(1.0);
+        l.rotation = [0.0; 4];
+        out.push(l.clone());
+        l.rotation = [0.0, 0.0, 1.0, 0.0];
+        l.on = Some(false);
+        l.lumens = Some(3.0);
+        out.push(l.clone());
+        l.color = Some([256.0, 0.0, 0.0, 0.0]);
+        out.push(l.clone());
+        out
+    }
+
+    /// Every field of `convert_light`'s output for a spread of inputs, as `{:?}` prints it (the
+    /// shortest text that reads back to the same bits), so that a refactor cannot change a bit.
+    #[test]
+    fn convert_light_outputs_are_pinned() {
+        let a = "name=\"/Layer1/DojoLight\" s=[1.0, 1.0, 1.0]";
+        let expected = [
+            format!("Point {{ range: Some(30.0) }} color=[1.0, 1.0, 1.0] intensity=795.7747 t=[-10.0, 4.0, 5.0] r=[0.0, 1.0, 0.0, 0.0] {a}"),
+            format!("Spot {{ range: Some(30.0), inner_cone_angle: 0.0, outer_cone_angle: 0.87266463 }} color=[0.6038274, 0.71569365, 1.0] intensity=795.7747 t=[-10.0, 4.0, 5.0] r=[0.0, 1.0, 0.0, 0.0] {a}"),
+            format!("Spot {{ range: Some(30.0), inner_cone_angle: 0.0, outer_cone_angle: 0.87266463 }} color=[0.6038274, 0.71569365, 1.0] intensity=795.7747 t=[1.5, 2.25, 100000.0] r=[0.30779353, 0.9233805, 0.10259784, -0.20519568] {a}"),
+            format!("Point {{ range: Some(30.0) }} color=[0.6038274, 0.71569365, 1.0] intensity=795.7747 t=[1.5, 2.25, 100000.0] r=[0.30779353, 0.9233805, 0.10259784, -0.20519568] {a}"),
+            format!("Spot {{ range: None, inner_cone_angle: 0.0, outer_cone_angle: 1.4835298 }} color=[0.0038483152, 0.0, 0.21586053] intensity=795.7747 t=[1.5, 2.25, 100000.0] r=[0.30779353, 0.9233805, 0.10259784, -0.20519568] {a}"),
+            format!("Point {{ range: None }} color=[0.0038483152, 0.0, 0.21586053] intensity=795.7747 t=[1.5, 2.25, 100000.0] r=[0.30779353, 0.9233805, 0.10259784, -0.20519568] {a}"),
+            "Err \"Angle negative or not finite\"".to_string(),
+            "Err \"Angle negative or not finite\"".to_string(),
+            "Err \"rotation of length zero\"".to_string(),
+            format!("Spot {{ range: None, inner_cone_angle: 0.0, outer_cone_angle: 0.008726646 }} color=[0.0038483152, 0.0, 0.21586053] intensity=0.23873241 t=[1.5, 2.25, 100000.0] r=[1.0, 0.0, 0.0, 0.0] {a}"),
+            "Err \"Color outside 0..255\"".to_string(),
+        ];
+        let got: Vec<String> = pinned_inputs()
+            .iter()
+            .map(|l| match convert_light(l, true) {
+                Ok(b) => format!(
+                    "{:?} color={:?} intensity={:?} t={:?} r={:?} name={:?} s={:?}",
+                    b.kind,
+                    b.color,
+                    b.intensity,
+                    b.transform.translation,
+                    b.transform.rotation,
+                    b.name,
+                    b.transform.scale
+                ),
+                Err(e) => format!("Err {e:?}"),
+            })
+            .collect();
+        assert_eq!(got, expected);
+    }
+
+    /// Exports a level with these lights through the glTF level export and returns, per light,
+    /// its glTF light and the world direction its node shines in (the node's local -z).
+    fn exported_lights(name: &str, lights: &[level::Light]) -> Vec<(serde_json::Value, [f32; 3])> {
+        let dir = std::env::temp_dir().join(format!(
+            "wf-unpack-light-export-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // An empty H.Misc: the level places no models
+        std::fs::write(dir.join("H.Misc.toc"), crate::toc::tests::toc(&[])).unwrap();
+        std::fs::write(dir.join("H.Misc.cache"), []).unwrap();
+        let mut d = LevelDescription::default();
+        d.lights = lights.to_vec();
+        let opts = crate::level_export::ExportOptions {
+            textures: false,
+            lightmaps: false,
+            probes: false,
+            ..Default::default()
+        };
+        crate::level_export::export_level(&dir, &d, &dir.join("out"), "level", &opts).unwrap();
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("out/level.gltf")).unwrap()).unwrap();
+        let defs = &doc["extensions"]["KHR_lights_punctual"]["lights"];
+        let out = doc["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["extensions"]["KHR_lights_punctual"].is_object())
+            .map(|n| {
+                let m: Vec<f32> = n["matrix"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap() as f32)
+                    .collect();
+                // Column-major: the third column is where the local z axis goes
+                let idx = n["extensions"]["KHR_lights_punctual"]["light"]
+                    .as_u64()
+                    .unwrap();
+                (defs[idx as usize].clone(), [-m[8], -m[9], -m[10]])
+            })
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        out
+    }
+
+    /// The world direction a bridge light shines in (its local -z).
+    fn bridge_direction(l: &Light) -> [f32; 3] {
+        let q = l.transform.rotation;
+        let v = mul(mul(q, [0.0, 0.0, -1.0, 0.0]), [-q[0], -q[1], -q[2], q[3]]);
+        [v[0], v[1], v[2]]
+    }
+
+    #[test]
+    fn the_gltf_level_export_reads_lights_as_the_provider_does() {
+        let mut spot = light();
+        spot.color = Some([204.0, 220.0, 255.0, 255.0]);
+        spot.angle = Some(100.0);
+        let mut turned = spot.clone();
+        turned.rotation = [0.1, -0.2, 0.3, 0.9];
+        let mut no_cone = spot.clone();
+        no_cone.angle = Some(0.0);
+        let lights = [spot, turned, no_cone];
+        let exported = exported_lights("same-reading", &lights);
+        assert_eq!(exported.len(), lights.len());
+        for (l, (gltf, dir)) in lights.iter().zip(&exported) {
+            let b = convert_light(l, false).unwrap();
+            let color: Vec<f32> = gltf["color"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap() as f32)
+                .collect();
+            assert_eq!(color, b.color, "{:?}", l.angle);
+            match b.kind {
+                LightKind::Spot {
+                    outer_cone_angle, ..
+                } => {
+                    assert_eq!(gltf["type"], "spot");
+                    assert_eq!(
+                        gltf["spot"]["outerConeAngle"].as_f64().unwrap() as f32,
+                        outer_cone_angle
+                    );
+                    let want = bridge_direction(&b);
+                    assert!(
+                        dir.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-5),
+                        "exported {dir:?}, provider {want:?}"
+                    );
+                }
+                LightKind::Point { .. } => assert_eq!(gltf["type"], "point"),
+                _ => panic!("unexpected kind"),
+            }
         }
     }
 
