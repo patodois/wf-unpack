@@ -37,7 +37,7 @@
 //! are quaternions in that space. [`Transform::to_right_handed`] applies the
 //! same conversion as [`crate::scene`] (negate x).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -1124,6 +1124,8 @@ impl LevelDescription {
             path: level_path.to_string(),
             ..Default::default()
         };
+        // The entries of `d.static_levels`, so that a repeat is found in constant time
+        let mut static_levels_seen: HashSet<String> = HashSet::new();
         for (i, o) in level.objects.iter().enumerate() {
             let own = o.attrs()?;
             let ty = types.resolve(&resolve_path(level_folder, &o.type_path))?;
@@ -1353,7 +1355,7 @@ impl LevelDescription {
                     let model = d.model(&mesh);
                     if class == CLASS_ZONE {
                         if let Some(p) = r.path("StaticLevel") {
-                            if !d.static_levels.contains(&p) {
+                            if static_levels_seen.insert(p.clone()) {
                                 d.static_levels.push(p);
                             }
                         }

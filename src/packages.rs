@@ -40,7 +40,7 @@
 //! Learned from LotusLib (the `dev` branch has the version 45+ layout and the
 //! junk generator); no code was copied.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{bail, ensure, Context, Result};
 use zstd::dict::DecoderDictionary;
@@ -286,9 +286,11 @@ impl PackagesBin {
     /// the second value is that entity.
     pub fn lineage(&self, path: &str) -> (Vec<String>, Option<String>) {
         let mut chain = vec![path.to_string()];
+        // The names of `chain`, so that a repeat is found in constant time
+        let mut seen: HashSet<&str> = HashSet::from([path]);
         let mut cur = path;
         while let Some(parent) = self.parent(cur) {
-            if chain.iter().any(|c| c == parent) {
+            if !seen.insert(parent) {
                 return (chain, Some(parent.to_string()));
             }
             chain.push(parent.to_string());
@@ -551,5 +553,36 @@ pub(crate) mod tests {
         assert_eq!(again.as_deref(), Some("/F/C"));
         // No cycle: the whole chain, nothing repeated
         assert_eq!(bin.lineage("/F/Root"), (vec!["/F/Root".to_string()], None));
+    }
+
+    /// Each step of the lineage looked through the whole chain so far for a repeat: a chain of 200,000
+    /// entities took 16 seconds in a test build, and twice as many four times as long.
+    #[test]
+    fn a_long_lineage_takes_linear_time() {
+        const N: usize = 400_000;
+        let names: Vec<(String, String)> = (0..N)
+            .map(|i| {
+                (
+                    format!("E{i}"),
+                    if i + 1 < N {
+                        format!("/F/E{}", i + 1)
+                    } else {
+                        String::new()
+                    },
+                )
+            })
+            .collect();
+        let entities: Vec<_> = names
+            .iter()
+            .map(|(n, p)| ("/F/", n.as_str(), p.as_str(), None))
+            .collect();
+        let bin = PackagesBin::parse(&build(&entities)).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (chain, again) = bin.lineage("/F/E0");
+            tx.send((chain.len(), chain.last().cloned(), again)).ok();
+        });
+        let done = rx.recv_timeout(std::time::Duration::from_secs(10));
+        assert_eq!(done, Ok((N, Some(format!("/F/E{}", N - 1)), None)));
     }
 }

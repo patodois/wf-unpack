@@ -2,6 +2,7 @@
 //! at the chosen LOD, sharing one set of vertex attributes; images are files
 //! next to the `.gltf`.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
@@ -358,6 +359,8 @@ pub struct LevelWriter {
     meshes: Vec<Value>,
     materials: Vec<Value>,
     images: Vec<Value>,
+    /// The index in `images` of each file name, so that a repeat is found in constant time.
+    image_of: HashMap<String, usize>,
     nodes: Vec<Value>,
     scene_nodes: Vec<usize>,
     lights: Vec<Value>,
@@ -397,10 +400,12 @@ impl LevelWriter {
     }
 
     fn image_index(&mut self, file: &str) -> usize {
-        if let Some(i) = self.images.iter().position(|v| v["uri"] == file) {
+        if let Some(&i) = self.image_of.get(file) {
             return i;
         }
         self.images.push(json!({ "uri": file }));
+        self.image_of
+            .insert(file.to_string(), self.images.len() - 1);
         self.images.len() - 1
     }
 

@@ -44,6 +44,8 @@
 //! - **Fog and ambient falloff laws**, and the lightmap directional gain (see
 //!   [`crate::pipeline`] for the part that is decoded).
 
+use std::collections::HashSet;
+
 use serde_json::{json, Value as Json};
 
 use crate::level::{DynamicSky, EnvironmentKind, GiVolume, LevelDescription, Light as LevelLight};
@@ -252,6 +254,8 @@ impl Atmosphere {
             },
             ..Atmosphere::default()
         };
+        // The entries of `a.sky.backdrop_ids`, so that a repeat is found in constant time
+        let mut backdrops_seen: HashSet<&str> = HashSet::new();
 
         for e in &d.environments {
             match e.kind {
@@ -328,7 +332,7 @@ impl Atmosphere {
                 }
                 EnvironmentKind::Zone => {
                     if let Some(id) = e.backdrop.as_deref().filter(|s| !s.is_empty()) {
-                        if !a.sky.backdrop_ids.iter().any(|b| b == id) {
+                        if backdrops_seen.insert(id) {
                             a.sky.backdrop_ids.push(id.to_string());
                         }
                     }

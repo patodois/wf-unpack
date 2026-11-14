@@ -1678,7 +1678,8 @@ impl Tree {
         for (i, ch) in self.graph.edges.iter().enumerate() {
             for &c in ch {
                 if let Some(p) = usize::try_from(c).ok().and_then(|c| out.get_mut(c)) {
-                    if !p.contains(&i) {
+                    // `i` only grows, so a repeat of it can only be the last one pushed
+                    if p.last() != Some(&i) {
                         p.push(i);
                     }
                 }

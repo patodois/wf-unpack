@@ -1,7 +1,7 @@
 //! Exports a [`LevelDescription`] to glTF: models are stored once and
 //! instanced by nodes, materials are baked as for single models.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::rc::Rc;
@@ -332,16 +332,15 @@ fn export_probes(
     out_dir: &Path,
     report: &mut ExportReport,
 ) -> Vec<Value> {
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     let mut out = Vec::new();
     for e in &d.environments {
         let Some(path) = &e.reflection_map else {
             continue;
         };
-        if seen.contains(path) {
+        if !seen.insert(path.as_str()) {
             continue;
         }
-        seen.push(path.clone());
         let result = Probe::load(game, path).and_then(|p| {
             let (w, h) = (p.size * 4, p.size * 2);
             let file = format!("probe{}_equirect.hdr", seen.len() - 1);
@@ -525,13 +524,14 @@ pub fn export_level(
 
     // Meshes: one per model and material set
     let mut mesh_of: HashMap<(usize, Vec<String>), usize> = HashMap::new();
+    let no_geometry: HashSet<String> = report.no_geometry.iter().cloned().collect();
     for inst in &d.instances {
         if inst.hidden && !opts.include_hidden {
             report.hidden_skipped += 1;
             continue;
         }
         let Some(s) = &stored[inst.model] else {
-            if report.no_geometry.contains(&d.models[inst.model]) {
+            if no_geometry.contains(&d.models[inst.model]) {
                 report.instances_without_geometry += 1;
             } else {
                 report.instances_lost += 1;
