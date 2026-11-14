@@ -243,15 +243,11 @@ pub fn lightmaps_cmd(game: &Path, path: &str, out: Option<&Path>) -> Result<()> 
                 }
             }
             let file = out.join(format!("lm{n}_ambient.png"));
-            let mut png_bytes = Vec::new();
-            let mut enc = png::Encoder::new(
-                &mut png_bytes,
+            let png_bytes = wf_unpack::texture::encode_png(
                 page.clr.width as u32,
                 page.clr.height as u32,
-            );
-            enc.set_color(png::ColorType::Rgba);
-            enc.set_depth(png::BitDepth::Eight);
-            enc.write_header()?.write_image_data(&rgba)?;
+                &rgba,
+            )?;
             fs::write(&file, png_bytes).with_context(|| file.display().to_string())?;
             println!("  wrote {} (ambient x2, sRGB)", file.display());
         }

@@ -129,14 +129,7 @@ impl Image {
     }
 
     pub fn to_png(&self) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
-        let mut enc = png::Encoder::new(&mut out, self.width, self.height);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut writer = enc.write_header()?;
-        writer.write_image_data(&self.rgba)?;
-        writer.finish()?;
-        Ok(out)
+        crate::texture::encode_png(self.width, self.height, &self.rgba)
     }
 }
 

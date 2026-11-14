@@ -293,13 +293,7 @@ pub fn check_bridge_scenes_cmd(
     for (why, n) in &model_errors {
         println!("  {n:>6} model failures: {why}");
     }
-    for (msg, list) in &errors {
-        println!(
-            "  {:>6}  {msg}\n          e.g. {}",
-            list.len(),
-            list.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
-        );
-    }
+    crate::level_cmd::print_counted(&errors);
     println!(
         "{:.0}s, peak RSS {}",
         started.elapsed().as_secs_f64(),

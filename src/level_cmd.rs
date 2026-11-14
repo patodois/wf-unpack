@@ -63,6 +63,11 @@ fn print_errors(errors: &BTreeMap<String, Vec<String>>) {
     if !errors.is_empty() {
         println!("  files that the reader does not handle, counted per message (N is a number):");
     }
+    print_counted(errors);
+}
+
+/// One line per message with its count, then up to three examples.
+pub fn print_counted(errors: &BTreeMap<String, Vec<String>>) {
     for (msg, list) in errors {
         println!(
             "  {:>6}  {msg}\n          e.g. {}",

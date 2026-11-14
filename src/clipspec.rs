@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 
 use crate::animation::AnimEvent;
-use crate::ee::{Attributes, Value};
+use crate::ee::{flag, strings, Attributes, Value};
 use crate::level::TypeResolver;
 
 /// The values Packages.bin gives a clip.
@@ -60,19 +60,6 @@ pub struct ClipSpec {
     /// Which entity of the parent chain set each key (`Attribs`, `Events`,
     /// `RootAdjustment`, `RootConditioning`, `TrimStart`, `TrimEnd`).
     pub sources: BTreeMap<String, String>,
-}
-
-fn strings(v: &Value) -> Vec<String> {
-    v.items()
-        .iter()
-        .filter_map(|x| x.text())
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty())
-        .collect()
-}
-
-fn flag(v: Option<&Value>) -> bool {
-    v.and_then(Value::text).is_some_and(|t| t.trim() == "1")
 }
 
 /// Events in the notation of a Packages.bin `Events` value.

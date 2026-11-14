@@ -742,13 +742,7 @@ fn check(dir: &Path, only: Option<&str>) -> Result<()> {
             bytes as f64 / 1e6,
             pkg_started.elapsed().as_secs_f64()
         );
-        for (msg, list) in &errors {
-            println!(
-                "  {:>6}  {msg}\n          e.g. {}",
-                list.len(),
-                list.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
-            );
-        }
+        level_cmd::print_counted(&errors);
         total_ok += ok;
         total_failed += failed;
         total_bytes += bytes;
@@ -1290,13 +1284,7 @@ fn check_models_cmd(game: &Path) -> Result<()> {
         if !st.errors.is_empty() {
             println!("  models the reader does not handle, counted per message (N is a number):");
         }
-        for (msg, list) in &st.errors {
-            println!(
-                "  {:>6}  {msg}\n          e.g. {}",
-                list.len(),
-                list.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
-            );
-        }
+        level_cmd::print_counted(&st.errors);
     }
     println!("other .fbx types (not supported): {fbx_kinds:?}");
     Ok(())
@@ -1367,13 +1355,7 @@ fn check_packages_cmd(game: &Path) -> Result<()> {
         bytes as f64 / 1e6,
         started.elapsed().as_secs_f64()
     );
-    for (msg, list) in &errors {
-        println!(
-            "  {:>6}  {msg}\n          e.g. {}",
-            list.len(),
-            list.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
-        );
-    }
+    level_cmd::print_counted(&errors);
     Ok(())
 }
 
@@ -1652,13 +1634,7 @@ fn check_bridge_cmd(game: &Path, textures: bool, filter: &str, limit: Option<usi
         if !st.errors.is_empty() {
             println!("  models the reader does not handle, counted per message (N is a number):");
         }
-        for (msg, list) in &st.errors {
-            println!(
-                "  {:>6}  {msg}\n          e.g. {}",
-                list.len(),
-                list.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
-            );
-        }
+        level_cmd::print_counted(&st.errors);
     }
     Ok(())
 }

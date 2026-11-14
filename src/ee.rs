@@ -22,6 +22,21 @@ pub enum Value {
     Table(Vec<(String, Value)>),
 }
 
+/// Whether a value is the text `1` (spaces around it allowed); a missing value is not.
+pub(crate) fn flag(v: Option<&Value>) -> bool {
+    v.and_then(Value::text).is_some_and(|t| t.trim() == "1")
+}
+
+/// The texts among a value's items, trimmed, without the empty ones.
+pub(crate) fn strings(v: &Value) -> Vec<String> {
+    v.items()
+        .iter()
+        .filter_map(|x| x.text())
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
 impl Value {
     pub fn text(&self) -> Option<&str> {
         match self {

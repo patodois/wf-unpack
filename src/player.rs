@@ -41,7 +41,7 @@ use anyhow::{anyhow, Context, Result};
 
 use crate::cache::Package;
 use crate::clipspec::{clip_spec, ClipSpec};
-use crate::ee::Value;
+use crate::ee::{flag, strings, Value};
 use crate::header::CommonHeader;
 use crate::level::{TypeInfo, TypeResolver};
 use crate::material::{folder, resolve_path};
@@ -483,19 +483,6 @@ fn flag_of(ty: &TypeInfo, key: &str) -> Result<Sourced<bool>> {
         entity: t.entity,
         key: t.key,
     })
-}
-
-fn flag(v: Option<&Value>) -> bool {
-    v.and_then(Value::text).is_some_and(|t| t.trim() == "1")
-}
-
-fn strings(v: &Value) -> Vec<String> {
-    v.items()
-        .iter()
-        .filter_map(|x| x.text())
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty())
-        .collect()
 }
 
 /// The demultiplexer entry for one logical input of an input controller type.

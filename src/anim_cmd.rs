@@ -264,35 +264,6 @@ fn clip_extras(a: &Animation) -> serde_json::Value {
     })
 }
 
-/// Peak resident set size of this process, where the platform tells.
-fn peak_rss() -> Option<u64> {
-    #[cfg(target_os = "macos")]
-    {
-        // SAFETY: getrusage fills the struct we hand it
-        let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
-        let ok = unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) } == 0;
-        // macOS reports bytes
-        ok.then_some(ru.ru_maxrss as u64)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let status = std::fs::read_to_string("/proc/self/status").ok()?;
-        let kb = status
-            .lines()
-            .find_map(|l| l.strip_prefix("VmHWM:"))?
-            .trim()
-            .trim_end_matches("kB")
-            .trim()
-            .parse::<u64>()
-            .ok()?;
-        Some(kb * 1024)
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        None
-    }
-}
-
 fn angle(a: &[f32; 4], b: &[f32; 4]) -> f32 {
     let d: f32 = (0..4).map(|i| a[i] * b[i]).sum::<f32>().abs().min(1.0);
     2.0 * d.acos()
@@ -448,7 +419,7 @@ pub fn check_anims_cmd(game: &Path) -> Result<()> {
     println!(
         "{:.1}s{}",
         started.elapsed().as_secs_f64(),
-        peak_rss().map_or(String::new(), |b| format!(
+        crate::level_cmd::peak_rss().map_or(String::new(), |b| format!(
             ", peak RSS {:.0} MB",
             b as f64 / 1e6
         ))

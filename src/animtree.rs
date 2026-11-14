@@ -1759,7 +1759,8 @@ pub struct Leaf {
     pub clips: Vec<ClipUse>,
 }
 
-fn matches_folder(path: &str, folder_name: &str) -> bool {
+/// Whether one of the folders of `path` (not its file name) is `folder_name`, ignoring ASCII case.
+pub fn matches_folder(path: &str, folder_name: &str) -> bool {
     let (dir, _) = path.rsplit_once('/').unwrap_or(("", path));
     dir.split('/').any(|s| s.eq_ignore_ascii_case(folder_name))
 }

@@ -7,8 +7,8 @@ use anyhow::{Context, Result};
 
 use wf_unpack::animation::AnimationPackages;
 use wf_unpack::animtree::{
-    bone_mask, find_locomotion, suit_animation, variable_hints, Fsm, GraphPackages, Node, Tree,
-    VarInfo,
+    bone_mask, find_locomotion, matches_folder, suit_animation, variable_hints, Fsm, GraphPackages,
+    Node, Tree, VarInfo,
 };
 use wf_unpack::header::CommonHeader;
 use wf_unpack::level::TypeResolver;
@@ -102,11 +102,6 @@ fn short(path: &str) -> &str {
     p.strip_suffix("_anim.fbx").unwrap_or(p)
 }
 
-fn matches_stance(path: &str, stance: &str) -> bool {
-    let (folder, _) = path.rsplit_once('/').unwrap_or(("", path));
-    folder.split('/').any(|s| s.eq_ignore_ascii_case(stance))
-}
-
 struct Ctx<'a> {
     tree: &'a Tree,
     fsms: &'a [Option<Fsm>],
@@ -177,7 +172,7 @@ impl Ctx<'_> {
                 let own = self
                     .clip_paths(current)
                     .iter()
-                    .any(|p| matches_stance(p, stance));
+                    .any(|p| matches_folder(p, stance));
                 let child = self.tree.graph.edges[current]
                     .iter()
                     .filter_map(|&c| usize::try_from(c).ok())
@@ -490,7 +485,7 @@ impl Ctx<'_> {
         for (i, &c) in a.pick.table.iter().enumerate() {
             let Some(path) = t.clip(c) else { continue };
             if let Some(st) = self.stance {
-                if !matches_stance(path, st) {
+                if !matches_folder(path, st) {
                     continue;
                 }
             }

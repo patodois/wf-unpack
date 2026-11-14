@@ -181,14 +181,7 @@ struct PageFiles {
 }
 
 fn png_rgba(width: usize, height: usize, rgba: &[u8]) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, width as u32, height as u32);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    let mut writer = enc.write_header()?;
-    writer.write_image_data(rgba)?;
-    writer.finish()?;
-    Ok(out)
+    crate::texture::encode_png(width as u32, height as u32, rgba)
 }
 
 /// Writes every lightmap page the placed instances use (`lm<N>_clr.png`,
