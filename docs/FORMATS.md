@@ -43,7 +43,29 @@ What this version learned beyond those sources:
 Textures not handled yet: texture arrays (type 166), cubemaps (177, the
 `_cmcross.hdr` files), volume textures (`_v`, type 174) and colour lookup tables
 (`.cube`, format code 33). Of `Misc`, models and animations are below and levels in
-[LEVELS.md](LEVELS.md); sounds and the rest are not read.
+[LEVELS.md](LEVELS.md), sounds under Sounds; `export-all` writes the rest as raw parts.
+
+## Sounds
+
+Type 139, in `Misc` and the language families. After the common header: u32 compression, 28 bytes
+skipped, u32 sample rate, u8 bits per sample, u8 channels, u32 sample count, u32 average bytes per second,
+u16 block align, u16 samples per block, 8 bytes skipped, u32 packet table size in 4-byte words, u32 data size.
+
+| Compression | Body | Written as |
+|---|---|---|
+| 0 | PCM | `.wav` |
+| 5 | MS ADPCM blocks of `block align` bytes | `.wav` (format 2, standard coefficients) |
+| 7 | Opus packets of `block align` bytes, 960 samples each, 48 kHz | `.opus` (Ogg, pre-skip 312) |
+| 8 | Vorbis audio packets, no identification or setup header | `.ogg` |
+
+Vorbis: the data is the last `data size` bytes of the `F.` part if it has one, else of `B.`. The packet table
+ends where the data starts (end of `B.` without an `F.` part): u16 packet count, u16 chunk count, u32 per
+chunk (skipped), then u32 offsets and u32 granule positions per packet; its size must equal the header's. The
+game never stores the identification and setup headers: every sound of one channel count and rate shares
+them, so `src/vorbis_setup/` has one pair each for mono and stereo at 32 and 44.1 kHz.
+
+In the 2026-10-22 build `export-all` writes 49,701 Vorbis, 46,596 Opus and 76 WAV sounds from `Misc` and the
+English packs; 7 Vorbis sounds fail (data larger than `B.`, or a packet table of the wrong size).
 
 ## Models
 

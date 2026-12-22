@@ -2,6 +2,7 @@ mod anim_cmd;
 mod animtree_cmd;
 #[cfg(feature = "bridge")]
 mod bridge_cmd;
+mod export_cmd;
 mod player_cmd;
 #[cfg(feature = "bridge")]
 mod resolve_cmd;
@@ -380,6 +381,21 @@ enum Command {
         #[arg(long, default_value = DEFAULT_GAME_DIR)]
         game: PathBuf,
     },
+    /// Unpack whole package families: sounds to wav/ogg/opus, textures to DDS, models to glTF,
+    /// everything else as raw decompressed parts. Resumable
+    ExportAll {
+        /// Package family names, e.g. Misc Texture LightMap
+        families: Vec<String>,
+        #[arg(short, long)]
+        out: PathBuf,
+        #[arg(long, default_value_t = 4)]
+        threads: usize,
+        /// Only entries whose path matches this glob (`*`, `**`)
+        #[arg(long)]
+        filter: Option<String>,
+        #[arg(long, default_value = DEFAULT_GAME_DIR)]
+        game: PathBuf,
+    },
     /// Print the game build of an install (executable file version, Steam build id, format numbers) and
     /// whether this reader supports it. Exits 1 for an unsupported build
     Version {
@@ -593,6 +609,19 @@ fn main() -> Result<()> {
         Command::CheckLevels { deep, game } => level_cmd::check_levels(&expand_home(&game), deep),
         Command::Player { notes, game } => player_cmd::player_cmd(&expand_home(&game), notes),
         Command::Textures { game } => textures_cmd(&expand_home(&game)),
+        Command::ExportAll {
+            families,
+            out,
+            threads,
+            filter,
+            game,
+        } => export_cmd::export_all(
+            &expand_home(&game),
+            &families,
+            &out,
+            threads,
+            filter.as_deref(),
+        ),
     }
 }
 
@@ -668,9 +697,10 @@ fn extract(path: &Path, pattern: &str, out: &Path) -> Result<()> {
                     dest.display()
                 );
             }
-            let data = pkg.read(e)?;
+            let data = pkg.read(e).context("reading entry")?;
             if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent)?;
+                fs::create_dir_all(parent)
+                    .with_context(|| format!("creating {}", parent.display()))?;
             }
             fs::write(&dest, data).with_context(|| format!("writing {}", dest.display()))?;
             Ok(())

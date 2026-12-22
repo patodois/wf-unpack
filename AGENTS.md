@@ -43,12 +43,14 @@ The library (`src/lib.rs` lists its modules):
 - `src/lightmap.rs`, `probe.rs`, `postprocess.rs`, `atmosphere.rs`, `pipeline.rs`: baked lighting, reflection
   probes, post-process settings, a level's sky, sun, fog and GI, and (`pipeline.rs`, called by no command) the
   game's shader formulas written as code.
+- `src/audio.rs`: sounds (type 139) to WAV, Ogg Vorbis or Ogg Opus; `src/vorbis_setup/` holds the Vorbis
+  identification and setup headers the game leaves out of each sound.
 - `src/groupkey.rs`: groups error messages by their wording for the sweep commands.
 - `src/bridge.rs`, `bridge_anim.rs`, `bridge_scene.rs`, `resolve.rs`: the rewrite-bridge provider (`bridge`
   feature): models, clips, scenes, and entity names to model ids.
 
 The command-line program: `src/main.rs` and its modules `anim_cmd.rs`, `animtree_cmd.rs`, `bridge_cmd.rs`
-(`bridge` feature), `level_cmd.rs`, `lighting_cmd.rs`, `player_cmd.rs`, `resolve_cmd.rs` (`bridge` feature) and
+(`bridge` feature), `export_cmd.rs` (`export-all`), `level_cmd.rs`, `lighting_cmd.rs`, `player_cmd.rs`, `resolve_cmd.rs` (`bridge` feature) and
 `version_cmd.rs`.
 
 Elsewhere:
